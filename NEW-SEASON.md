@@ -14,7 +14,7 @@ Both apps need only settings changes each season: no code change, no deploy, not
 Notes
 - The season label in the header comes from the new Contracts sheet's title (e.g. "S28 RSC 3s Contracts"), so rename the sheet if its title has no season. Only then does it fall back to the Draft Board's label (see below).
 - The Google account that owns the script must be able to open the new sheets.
-- No redeploy. Data shows up within about a minute (**Refresh** forces it).
+- No redeploy. Data shows up within about 2 minutes (**Refresh** forces it).
 - Change `TM_KEY` (same Script Properties screen) only if you want a new Tier Maker passcode.
 - If a new season renames tabs or moves columns (`Contracts`, `Tiers`, `Count/Keeper`, `GM Tier List`), that is a code change: update the constants at the top of `Code.gs` and deploy it (Claude does this with `clasp`; by hand it is paste into Apps Script, then **Deploy > Manage deployments > Edit > New version**).
 
@@ -31,7 +31,7 @@ Notes
 Notes
 - The Trade Hub header season comes from the "S##" in the file name linked in B1. Lineups has its own: the "S##" in the Contracts sheet's title (it only uses this one if its own title has none).
 - Trade Board: the old season's posts stay on the Trade Board tab. Use **Admin > Clear** (Admin role, click twice) at the start of a season to wipe them. Clear removes the Notes as well.
-- No Script Property changes and no redeploy. Data shows up within about 3 minutes (**Refresh** forces it).
+- No Script Property changes and no redeploy. Data shows up within about 6 minutes on the Trade Hub and about 2 minutes on Lineups (**Refresh** forces it).
 
 ## Every even season (franchise renames)
 
