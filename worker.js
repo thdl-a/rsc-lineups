@@ -4,7 +4,7 @@
 //   /auth/callback   exchange the code, check server membership (and role), set the session cookie
 //   /auth/logout     clear the session cookie
 //   /demo, /demo/*   the same site in demo mode: sample data, no login, no Apps Script calls
-//   /api/data        [login] GET Apps Script ?action=data&key=GAS_SECRET (cached 60 s)
+//   /api/data        [login] GET Apps Script ?action=data&key=GAS_SECRET (shared copy, APP.dataCacheSeconds; see apiData)
 //   /api/post        [login] POST to Apps Script, adding the key, the Discord id, roles and username (only when APP.allowPost)
 //   /api/me          [login] who the person may post for (Apps Script action 'who'; only when APP.identity)
 //   /api/access      [login] {tm: true} when the member has a role in TM_ROLE_IDS (only when APP.tmRoles)
@@ -16,6 +16,9 @@
 // The session is an HMAC-signed cookie (Discord id, username, expiry, and role ids when APP.identity). Nothing is stored
 // server-side. Membership and roles are checked at login only, so removing someone's role
 // takes effect when their session expires (APP.sessionDays).
+//
+// Cron (only with APP.cronWarm and a "triggers" entry in wrangler.jsonc): every minute, while someone is online,
+// asks Apps Script to re-read the sheet (?action=warm), so changes in the sheet reach the site within about a minute.
 
 // ---- Per-app settings: the ONLY part that differs between the DBA and Lineups. ----
 // Everything below this block is identical in both repos; copy fixes across as they are.
@@ -32,14 +35,22 @@ const APP = {
   who: 'Open to members of the RSC Discord server.',
   deniedNoServer: 'You are not in the RSC Discord server.',
   deniedNoRole: '',
-  maxPostBytes: 10000
+  maxPostBytes: 10000,
+  dataCacheSeconds: 60,             // /api/data: the shared copy counts as fresh this long
+  staleSeconds: 0,                  // 0 = after that, always wait for a fresh copy (see the Trade Hub for the other way)
+  cronWarm: false                   // no cron in this app
 };
 
 // ---- Constants -------------------------------------------------------------
 const JOIN_URL = 'https://discord.gg/rsc';   // shown to people who are not in the RSC server
 const SESSION_COOKIE = '__Host-rsc_session';
 const STATE_COOKIE = '__Host-rsc_oauth';
-const CACHE_SECONDS = 60;
+const REFRESH_WAIT_MS = 4000;    // /api/data with APP.staleSeconds: how long a visitor waits for a fresh copy before getting the older one
+const GAS_TIMEOUT_MS = 40000;    // a visitor's Apps Script read gives up after this (the Trade Hub page itself gives up at 55 s)
+const BG_TIMEOUT_MS = 25000;     // background refreshes and the cron stop waiting after this (waitUntil allows 30 s)
+const MAINT_TIMEOUT_MS = 5000;   // the maintenance flag check gives up after this (the site then stays up)
+const MAINT_FAIL_SECONDS = 60;   // a flag check that failed is not tried again for this long (nobody waits 5 s over and over)
+const SEASON_TIMEOUT_MS = 10000; // /api/season gives up after this (the page then uses its own season)
 const SEASON_CACHE_SECONDS = 300;
 const MAINT_CACHE_SECONDS = 10;                // how long the maintenance flag is remembered
 const CACHE_PATH = '/__cache/api-data';        // synthetic Cache API key; never served
@@ -51,8 +62,31 @@ const MAX_ROLES = 100;          // role ids kept in the session cookie
 export default {
   async fetch(request, env, ctx) {
     return secure(await route(request, env, ctx), randomHex(16));
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(cronWarm(env).catch((e) => console.error('cron warm', e && e.stack || e)));
   }
 };
+
+// ---- Cron: keep Apps Script's copy of the data fresh while someone is on the site ----------------
+// Runs every minute (wrangler.jsonc "triggers"). With nobody online it does nothing, so outside busy times it costs
+// nothing. Apps Script re-reads the sheet only when its copy is older than about 50 s (?action=warm); visitors then get
+// that copy through /api/data. Any failure just means this minute is skipped: the 5-minute Apps Script trigger and the
+// visitors' own reads still keep the site working. Returns a short status (for tests and `wrangler tail`).
+async function cronWarm(env) {
+  if (!APP.cronWarm || !env.GAS_URL || !env.GAS_SECRET) return 'off';
+  if (APP.presence && env.PRESENCE) {
+    try {
+      const r = await env.PRESENCE.get(env.PRESENCE.idFromName('all')).fetch('https://presence/count');
+      const o = await r.json();
+      if (!(o && o.count > 0)) return 'nobody online';
+    } catch (e) { /* cannot tell who is online: warm anyway */ }
+  }
+  const r = await callGas(env, '?' + new URLSearchParams({ action: 'warm', key: env.GAS_SECRET }), null, BG_TIMEOUT_MS);
+  const out = r.fail ? 'failed: ' + r.fail : r.text.slice(0, 200);
+  console.log('cron warm: ' + out);
+  return out;
+}
 
 async function route(request, env, ctx) {
   const url = new URL(request.url);
@@ -282,6 +316,9 @@ async function readSession(request, env) {
 
 // ---- /api/data, /api/post ----------------------------------------------------
 let memCache = null; // {body, at}: per-isolate copy, in front of the Cache API
+let refreshing = 0;  // when this isolate's background refresh of /api/data started (0 = none running)
+const dataFreshMs = () => (APP.dataCacheSeconds || 60) * 1000;
+const keepMs = () => Math.max(dataFreshMs(), (APP.staleSeconds || 0) * 1000);   // how long a copy is kept at all
 
 async function apiData(request, env, url, ctx, user) {
   if (request.method !== 'GET') return json({ error: 'method' }, 405);
@@ -297,15 +334,41 @@ async function apiData(request, env, url, ctx, user) {
   if (APP.tmRoles && fwd.get('src') === 'tm' && tmAllowed(env, user)) { fwd.delete('tmkey'); fwd.set('tmrole', '1'); }
   const force = fwd.get('force') === '1';
   const shared = [...fwd.keys()].every((k) => k === 'action' || k === 'force'); // same answer for everyone
+  fwd.set('key', env.GAS_SECRET);
   if (shared && !force) {
     const hit = await cacheGet(url);
-    if (hit) return dataResponse(hit, 'HIT');
+    if (hit && Date.now() - hit.at < dataFreshMs()) return dataResponse(hit.body, 'HIT');
+    // An older copy (only with APP.staleSeconds): read a fresh one, but wait for it at most REFRESH_WAIT_MS; if
+    // Apps Script is slower, answer with the older copy (the page shows its time) and let the read finish behind.
+    // So nobody waits long on a slow Apps Script, and normally the answer is still fresh.
+    if (hit) {
+      const fresh = await refreshBehind(env, url, fwd, ctx, REFRESH_WAIT_MS);
+      return fresh ? dataResponse(fresh, 'MISS') : dataResponse(hit.body, 'STALE');
+    }
   }
-  fwd.set('key', env.GAS_SECRET);
-  const r = await callGas(env, '?' + fwd);
+  const started = Date.now();
+  const r = await callGas(env, '?' + fwd, null, GAS_TIMEOUT_MS);
   if (r.fail) return json({ error: 'upstream', message: r.fail }, 502);
-  if (shared && r.good) ctx.waitUntil(cachePut(url, r.text));
+  if (shared && r.good) ctx.waitUntil(cachePut(url, r.text, started));
   return dataResponse(r.text, 'MISS');
+}
+
+// Reads a fresh copy and stores it. Resolves with its text if it arrives within waitMs (else null; the read goes on
+// behind, up to BG_TIMEOUT_MS). One such read at a time per isolate: while one runs, others get null at once.
+// A failed read keeps the older copy.
+async function refreshBehind(env, url, fwd, ctx, waitMs) {
+  const now = Date.now();
+  if (refreshing && now - refreshing < BG_TIMEOUT_MS + 5000) return null;
+  refreshing = now;
+  const read = callGas(env, '?' + fwd, null, BG_TIMEOUT_MS).catch(() => ({ fail: 'error' }));
+  ctx.waitUntil(read.then((r) => (r.good ? cachePut(url, r.text, now) : null))
+    .catch(() => { /* keep the older copy */ })
+    .finally(() => { if (refreshing === now) refreshing = 0; }));
+  let timer;
+  const late = new Promise((res) => { timer = setTimeout(() => res(null), waitMs); });
+  const r = await Promise.race([read, late]);
+  clearTimeout(timer);
+  return r && r.good ? r.text : null;
 }
 
 // Season label from another app's public ?action=season (Lineups reads the Draft Board's).
@@ -316,7 +379,7 @@ async function apiSeason(env) {
   if (seasonCache && Date.now() - seasonCache.at < SEASON_CACHE_SECONDS * 1000) return dataResponse(seasonCache.body, 'HIT');
   let season = '';
   try {
-    const r = await fetch(env.SEASON_URL + '?action=season', { redirect: 'follow' });
+    const r = await fetch(env.SEASON_URL + '?action=season', { redirect: 'follow', signal: AbortSignal.timeout(SEASON_TIMEOUT_MS) });
     const o = JSON.parse(await r.text());
     if (o && typeof o.season === 'string') season = o.season.trim().slice(0, 40);
   } catch (e) { /* use the page's own season */ }
@@ -356,17 +419,18 @@ let maintCache = null; // {on, at}
 function tmAllowed(env, user) { return hasRole({ roles: user && user.r }, env.TM_ROLE_IDS); }
 function isAdmin(user) { return !!APP.adminRoleId && Array.isArray(user && user.r) && user.r.indexOf(APP.adminRoleId) >= 0; }
 async function maintenanceOn(env) {
-  if (maintCache && Date.now() - maintCache.at < MAINT_CACHE_SECONDS * 1000) return maintCache.on;
-  let on = false;
+  if (maintCache && Date.now() - maintCache.at < maintCache.ttl * 1000) return maintCache.on;
+  let on = false, failed = false;
   if (env.GAS_URL && env.GAS_SECRET) {
     const r = await callGas(env, '?key=' + encodeURIComponent(env.GAS_SECRET), {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action: 'maint' })
-    });
-    if (!r.fail) { try { on = JSON.parse(r.text).maintenance === true; } catch (e) { on = false; } }
+    }, MAINT_TIMEOUT_MS);
+    if (r.fail) failed = true;
+    else { try { on = JSON.parse(r.text).maintenance === true; } catch (e) { failed = true; } }
   }
-  maintCache = { on, at: Date.now() };
+  maintCache = { on, at: Date.now(), ttl: failed ? MAINT_FAIL_SECONDS : MAINT_CACHE_SECONDS };
   return on;
 }
 
@@ -378,7 +442,7 @@ async function apiMe(request, env, user) {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ action: 'who', discordId: user.id, roles: Array.isArray(user.r) ? user.r : [] })
-  });
+  }, GAS_TIMEOUT_MS);
   if (r.fail) return json({ error: 'upstream', message: r.fail }, 502);
   return dataResponse(r.text, 'ME');
 }
@@ -388,13 +452,18 @@ function isBoardData(text) {
 }
 
 // Calls Apps Script. Returns {text, good} (good = real data, safe to cache) or {fail: message}.
-async function callGas(env, query, init) {
+// timeoutMs (optional): give up after this long. Saves (/api/post) pass none: a save that is still running must not be
+// reported as failed while it may yet go through.
+async function callGas(env, query, init, timeoutMs) {
   let res, text;
+  const opts = Object.assign({ redirect: 'follow' }, init || {});
+  if (timeoutMs) opts.signal = AbortSignal.timeout(timeoutMs);
   try {
-    res = await fetch(env.GAS_URL + query, Object.assign({ redirect: 'follow' }, init || {}));
+    res = await fetch(env.GAS_URL + query, opts);
     text = await res.text();
   } catch (e) {
-    return { fail: 'Could not reach Apps Script. Try again in a minute.' };
+    const late = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+    return { fail: late ? 'Apps Script did not answer in time. Try again in a minute.' : 'Could not reach Apps Script. Try again in a minute.' };
   }
   let o;
   try { o = JSON.parse(text); } catch (e) { o = null; }
@@ -403,28 +472,31 @@ async function callGas(env, query, init) {
   return { text, good: !o.error && !o.postError && !o.stale };
 }
 
+// The newest shared copy this isolate can see, {body, at}, or null (none, or older than keepMs()).
+// at = when the read of that copy started.
 async function cacheGet(url) {
-  if (memCache && Date.now() - memCache.at < CACHE_SECONDS * 1000) return memCache.body;
+  const now = Date.now();
+  if (memCache && now - memCache.at < dataFreshMs()) return memCache;
+  let best = memCache;
   try {
     const r = await caches.default.match(new Request(url.origin + CACHE_PATH));
     if (r) {
       const at = Number(r.headers.get('X-Stored-At')) || 0;
-      if (Date.now() - at < CACHE_SECONDS * 1000) {
-        const body = await r.text();
-        memCache = { body, at };
-        return body;
-      }
+      if (!best || at > best.at) { best = { body: await r.text(), at }; memCache = best; }
     }
   } catch (e) { /* Cache API unavailable: the in-memory copy still works */ }
-  return null;
+  return best && now - best.at < keepMs() ? best : null;
 }
 
-async function cachePut(url, body) {
-  const at = Date.now();
+// at = when the read started (default: now). A read that started before the copy already here (e.g. one stored right
+// after a save) is older and is dropped.
+async function cachePut(url, body, at) {
+  at = at || Date.now();
+  if (memCache && memCache.at > at) return;
   memCache = { body, at };
   try {
     await caches.default.put(new Request(url.origin + CACHE_PATH), new Response(body, {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=' + CACHE_SECONDS, 'X-Stored-At': String(at) }
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=' + Math.ceil(keepMs() / 1000), 'X-Stored-At': String(at) }
     }));
   } catch (e) { /* see cacheGet */ }
 }

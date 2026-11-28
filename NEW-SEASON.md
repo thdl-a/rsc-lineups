@@ -31,7 +31,7 @@ Notes
 Notes
 - The Trade Hub header season comes from the "S##" in the file name linked in B1. Lineups has its own: the "S##" in the Contracts sheet's title (it only uses this one if its own title has none).
 - Trade Board: the old season's posts stay on the Trade Board tab. Use **Admin > Clear** (Admin role, click twice) at the start of a season to wipe them. Clear removes the Notes as well.
-- No Script Property changes and no redeploy. Data shows up within about 6 minutes on the Trade Hub and about 2 minutes on Lineups (**Refresh** forces it).
+- No Script Property changes and no redeploy. Data shows up within about 1-2 minutes on the Trade Hub while someone has it open (about 6 minutes otherwise) and about 2 minutes on Lineups (**Refresh** forces it).
 
 ## Every even season (franchise renames)
 

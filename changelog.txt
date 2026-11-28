@@ -2,6 +2,12 @@ RSC LINEUPS & TRYOUTS - CHANGE LOG
 What changed, in plain language. Newest first.
 
 ======================================================================
+v2.5.2  STEADIER WHEN GOOGLE IS SLOW  (11/28/2026)
+======================================================================
+- If Google is slow to answer, the site no longer keeps loading forever: after 40 seconds it says so, and
+  Refresh works again. Nothing else looks or works differently.
+
+======================================================================
 v2.5.1  SECURITY HEADERS  (11/27/2026)
 ======================================================================
 - Added a second lock against harmful code. The site now tells your browser to run only the site's own

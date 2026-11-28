@@ -69,7 +69,7 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Apps Script (
 ```
 
 - **`public/index.html`**: the whole app (one file). Schedules, MMR rules, cap checks and saving all run in the browser. It loads data from `/api/data` on the same site.
-- **`worker.js`**: a Cloudflare Worker with static assets. It handles Discord sign-in, serves the page, proxies data from Apps Script and caches the Contracts data for 60 seconds (**Refresh** bypasses the cache). It also serves `/demo`.
+- **`worker.js`**: a Cloudflare Worker with static assets. It handles Discord sign-in, serves the page, proxies data from Apps Script and caches the Contracts data for 60 seconds (**Refresh** bypasses the cache). Apps Script calls have a time limit (40 s), so a slow Google gives a clear message instead of a page that keeps loading. It also serves `/demo`.
 - **`Code.gs`**: the Apps Script data endpoint, a standalone script deployed as a web app (*Execute as: Me*, *Who has access: Anyone*). It is pasted into script.google.com and not served from here. The sheet IDs are not in the code: they are Script Properties (`CONTRACTS_ID`, `TIER_MAKER_ID`), so this file can be pasted into Apps Script as is. It reads:
   - Contracts → `Contracts` (players, with tier in column J), `Tiers` (min/max/cap), `Count/Keeper` (promoted MMR)
   - Tier Maker → `GM Tier List` (players, tier table, promoted MMR)
@@ -116,7 +116,7 @@ The data is invented: fake players with made-up MMRs across all 10 tiers. It is 
 | Change `Code.gs` | Save, then deploy a **New version** (the URL stays the same). |
 | Change the page or Worker | Edit `public/index.html` or `worker.js` and push to `main`. Workers Builds deploys in about a minute. |
 | Rotate a secret | `npx wrangler secret put NAME`. For `GAS_SECRET`, also update the Script property. Changing `SESSION_SECRET` signs everyone out. |
-| Data looks old | Click **Refresh**. Sheet edits show within about 60 s. |
+| Data looks old | Click **Refresh**. Sheet edits show within about 2 minutes (60 s in Apps Script plus 60 s in the Worker). |
 | Tab or column layout changes in a source sheet | Update the matching constants and ranges in `Code.gs`. |
 | Demo data | Edit `scripts/make-demo-data.mjs`, run it and commit the two JSON files. |
 | Tests | `node --test test/` (Worker sign-in, access rules and proxy, with Discord and Apps Script mocked). |

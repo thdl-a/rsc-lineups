@@ -15,6 +15,10 @@ const IDENTITY = /identity:\s*true/.test(SRC);
 const TM_ROLES = /tmRoles:\s*true/.test(SRC);
 const SESSION_DAYS = Number(/sessionDays:\s*(\d+)/.exec(SRC)[1]);
 const DENIED_ROLE = /deniedNoRole:\s*'([^']*)'/.exec(SRC)[1];   // the message this app shows to members without the role
+const FRESH_S = Number(/dataCacheSeconds:\s*(\d+)/.exec(SRC)[1]);   // /api/data: how long the shared copy counts as fresh
+const STALE_S = Number(/staleSeconds:\s*(\d+)/.exec(SRC)[1]);       // then: wait a little for a fresh one, else the older copy (0 = off)
+const CRON_WARM = /cronWarm:\s*true/.test(SRC);
+const PRESENCE = /presence:\s*true/.test(SRC);
 
 // ---- Workers runtime stubs -------------------------------------------------------
 globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
@@ -48,7 +52,8 @@ globalThis.HTMLRewriter = class {
 };
 const RealResponse = Response;
 
-const { default: worker } = await import('../worker.js?' + Date.now());
+const mod = await import('../worker.js?' + Date.now());
+const worker = mod.default;
 
 const ORIGIN = 'https://app.example';
 const env = {
@@ -239,7 +244,7 @@ test('logout clears the session', async () => {
   assert.match(setCookies(r)[0], /^__Host-rsc_session=; .*Max-Age=0/);
 });
 
-test('/api/data adds the key, caches 60 s, Refresh bypasses the cache', async () => {
+test('/api/data adds the key, shares one copy, Refresh bypasses the cache', async () => {
   const c = await session({ roles: ['R1'] });
   scene = {};
   const n = () => calls.filter((x) => x.url.startsWith('https://gas.example')).length;
@@ -628,4 +633,234 @@ test('the real pages keep to the policy: no inline event handlers, javascript: l
   assert.doesNotMatch(page, /(src|href|action)\s*=\s*\\?["']\s*(https?:)?\/\//i, 'outside URL');
   assert.doesNotMatch(page, /\beval\(|new Function\(/);
   assert.match(page, /<script>/, 'inline scripts get their nonce from the Worker');
+});
+
+// ---- Shared copy answered at once, refreshed behind; time limits; cron ---------------------------------
+const realNow = Date.now;
+const gasRaw = () => calls.filter((x) => x.url.startsWith('https://gas.example'));
+const board = (season, extra) => new RealResponse(JSON.stringify(Object.assign({ v: 1, tiers: [], season, builtAt: 1 }, extra || {})));
+// The wait for a fresh copy (REFRESH_WAIT_MS) is cut to a few ms here, so a slow Apps Script is quick to test.
+const realST = globalThis.setTimeout;
+const shortWait = () => { globalThis.setTimeout = (f, ms, ...a) => realST(f, ms === 4000 ? 5 : ms, ...a); };
+const normalWait = () => { globalThis.setTimeout = realST; };
+// These tests move the clock. It only ever moves forward (an hour per test), so copies and flags remembered by
+// earlier tests are always older, as they would be in real life.
+let clockT = realNow();
+const later = () => (clockT += 3600 * 1000);
+// the maintenance flag check (non-Admins, DBA) also goes to Apps Script: answer it apart from the data reads
+const data = (fn) => (url, init) => (init && init.method === 'POST' && /"action":"maint"/.test(String(init.body)))
+  ? new RealResponse(JSON.stringify({ maintenance: false })) : fn(url, init);
+
+test('/api/data: a fresh copy is a HIT; an older one is read again (a quick Apps Script answer is used at once)', async () => {
+  const c = await session({ roles: ['R1'] });
+  const base = later();
+  let n = 0;
+  scene = { gas: data(() => { n++; return board('S' + n); }) };
+  try {
+    Date.now = () => base;
+    let r = await go('/api/data?force=1', { headers: { Cookie: c } });
+    assert.equal(r.headers.get('X-Cache'), 'MISS'); assert.equal((await r.json()).season, 'S1');
+    Date.now = () => base + FRESH_S * 1000 - 1000;
+    r = await go('/api/data', { headers: { Cookie: c } });
+    assert.equal(r.headers.get('X-Cache'), 'HIT'); assert.equal((await r.json()).season, 'S1'); assert.equal(n, 1);
+    Date.now = () => base + FRESH_S * 1000 + 1000;
+    r = await go('/api/data', { headers: { Cookie: c } });
+    assert.equal(r.headers.get('X-Cache'), 'MISS'); assert.equal((await r.json()).season, 'S2'); assert.equal(n, 2);
+    r = await go('/api/data', { headers: { Cookie: c } });
+    assert.equal(r.headers.get('X-Cache'), 'HIT'); assert.equal((await r.json()).season, 'S2'); assert.equal(n, 2);
+    const sent = new URL(gasRaw().pop().url);
+    assert.equal(sent.searchParams.get('key'), 'gas-key'); assert.equal(sent.searchParams.get('action'), 'data');
+    Date.now = () => base + FRESH_S * 1000 + Math.max(STALE_S, FRESH_S) * 1000 + 60000;   // past any kept copy: a normal read
+    r = await go('/api/data', { headers: { Cookie: c } });
+    assert.equal(r.headers.get('X-Cache'), 'MISS'); assert.equal((await r.json()).season, 'S3');
+  } finally { Date.now = realNow; }
+});
+
+test('/api/data without staleSeconds: an older copy is never used, the visitor waits for Apps Script', { skip: STALE_S > 0 }, async () => {
+  const c = await session({ roles: ['R1'] });
+  const base = later();
+  let release = null;
+  try {
+    Date.now = () => base;
+    scene = { gas: data(() => board('A')) };
+    await go('/api/data?force=1', { headers: { Cookie: c } });
+    Date.now = () => base + FRESH_S * 1000 + 1000;
+    scene = { gas: data(() => new Promise((res) => { release = () => res(board('B')); })) };
+    let done = false;
+    const p = go('/api/data', { headers: { Cookie: c } }).then((r) => { done = true; return r; });
+    await new Promise((r) => realST(r, 30));
+    assert.equal(done, false);                                           // still waiting: no older copy is handed out
+    release();
+    const r = await p;
+    assert.equal(r.headers.get('X-Cache'), 'MISS'); assert.equal((await r.json()).season, 'B');
+  } finally { Date.now = realNow; }
+});
+
+test('/api/data: nobody waits long for a slow Apps Script, one refresh runs at a time, a failed refresh keeps the older copy', { skip: !STALE_S }, async () => {
+  const c = await session({ roles: ['R1'] });
+  const base = later();
+  let n = 0, release = null;
+  shortWait();
+  try {
+    Date.now = () => base;
+    scene = { gas: data(() => board('A')) };
+    await go('/api/data?force=1', { headers: { Cookie: c } });
+    Date.now = () => base + FRESH_S * 1000 + 1000;
+    scene = { gas: data(() => { n++; return new Promise((res) => { release = () => res(board('B')); }); }) };
+    const c1 = ctx(), c2 = ctx();
+    const r1 = await worker.fetch(new Request(ORIGIN + '/api/data', { headers: { Cookie: c } }), env, c1);
+    const r2 = await worker.fetch(new Request(ORIGIN + '/api/data', { headers: { Cookie: c } }), env, c2);
+    assert.equal(r1.headers.get('X-Cache'), 'STALE'); assert.equal(r2.headers.get('X-Cache'), 'STALE');
+    assert.equal((await r1.json()).season, 'A'); assert.equal((await r2.json()).season, 'A');
+    assert.equal(n, 1);                                                  // the second visitor did not start another
+    release(); await c1.done(); await c2.done();
+    Date.now = () => base + FRESH_S * 1000 + 2000;
+    assert.equal((await (await go('/api/data', { headers: { Cookie: c } })).json()).season, 'B');
+    // a refresh that fails (Apps Script error, junk or a stale backup copy) is not stored
+    for (const bad of [() => new RealResponse(JSON.stringify({ error: 'server', message: 'x' })), () => new RealResponse('<html>oops</html>', { status: 500 }),
+                       () => board('OLD', { stale: true })]) {
+      Date.now = () => base + FRESH_S * 1000 * 3 + 5000;
+      scene = { gas: data(bad) };
+      const r = await go('/api/data', { headers: { Cookie: c } });
+      assert.equal(r.headers.get('X-Cache'), 'STALE'); assert.equal((await r.json()).season, 'B');
+    }
+    // older than staleSeconds: not used any more, a normal read
+    Date.now = () => base + FRESH_S * 1000 * 3 + STALE_S * 1000 + 10000;
+    scene = { gas: data(() => board('C')) };
+    const r = await go('/api/data', { headers: { Cookie: c } });
+    assert.equal(r.headers.get('X-Cache'), 'MISS'); assert.equal((await r.json()).season, 'C');
+  } finally { Date.now = realNow; normalWait(); }
+});
+
+test('/api/data: a slower refresh never replaces a copy stored after it started (e.g. right after a save)', { skip: !ALLOW_POST || !STALE_S }, async () => {
+  const c = await session({ roles: ['R1'] });
+  const base = later();
+  let release = null;
+  shortWait();
+  try {
+    Date.now = () => base;
+    scene = { gas: data(() => board('before')) };
+    await go('/api/data?force=1', { headers: { Cookie: c } });
+    Date.now = () => base + FRESH_S * 1000 + 1000;
+    scene = { gas: data((url, init) => (init && init.method === 'POST') ? board('saved') : new Promise((res) => { release = () => res(board('slow')); })) };
+    const cs = ctx();
+    const stale = await worker.fetch(new Request(ORIGIN + '/api/data', { headers: { Cookie: c } }), env, cs);
+    assert.equal(stale.headers.get('X-Cache'), 'STALE');
+    Date.now = () => base + FRESH_S * 1000 + 2000;
+    const p = await go('/api/post', { method: 'POST', headers: { Cookie: c, Origin: ORIGIN }, body: JSON.stringify({ action: 'add' }) });
+    assert.equal((await p.json()).season, 'saved');
+    release(); await cs.done();
+    Date.now = () => base + FRESH_S * 1000 + 3000;
+    assert.equal((await (await go('/api/data', { headers: { Cookie: c } })).json()).season, 'saved');
+  } finally { Date.now = realNow; normalWait(); }
+});
+
+test('time limits: reads give up (502, clear message) instead of hanging; saves are never cut off', async () => {
+  const c = await session({ roles: ['R1'] });
+  const realTimeout = AbortSignal.timeout, asked = [];
+  AbortSignal.timeout = (ms) => { asked.push(ms); return realTimeout.call(AbortSignal, 5); };
+  const base = later();
+  Date.now = () => base;
+  const hang = (url, init) => new Promise((res, rej) => {
+    if (init && init.signal) init.signal.addEventListener('abort', () => rej(init.signal.reason));
+  });
+  try {
+    scene = { gas: data(hang) };
+    const r = await go('/api/data?force=1', { headers: { Cookie: c } });
+    assert.equal(r.status, 502);
+    assert.match((await r.json()).message, /did not answer in time/);
+    assert.ok(asked.includes(40000));
+    if (ALLOW_POST) {
+      let sawSignal = 'unset';
+      scene = { gas: data((url, init) => { sawSignal = init && init.signal; return board('ok'); }) };
+      await go('/api/post', { method: 'POST', headers: { Cookie: c, Origin: ORIGIN }, body: JSON.stringify({ action: 'add' }) });
+      assert.equal(sawSignal, undefined);
+    }
+  } finally { AbortSignal.timeout = realTimeout; Date.now = realNow; }
+});
+
+test('time limits: a hanging maintenance check gives up after 5 s and the site stays up', { skip: !MAINT }, async () => {
+  const c = await session({ roles: ['R2'] });                         // not an Admin: the maintenance flag is checked
+  const realTimeout = AbortSignal.timeout, asked = [];
+  AbortSignal.timeout = (ms) => { asked.push(ms); return realTimeout.call(AbortSignal, 5); };
+  const base = later();
+  try {
+    Date.now = () => base;                                             // past any remembered flag
+    scene = { gas: (url, init) => new Promise((res, rej) => { if (init && init.signal) init.signal.addEventListener('abort', () => rej(init.signal.reason)); }) };
+    const r = await go('/', { headers: { Cookie: c } });
+    assert.equal(r.status, 200);
+    assert.ok(asked.includes(5000));
+    // the failed check is remembered for a minute: the next pages do not wait again
+    const n = asked.length;
+    Date.now = () => base + 30 * 1000;
+    assert.equal((await go('/', { headers: { Cookie: c } })).status, 200);
+    assert.equal(asked.length, n);
+    Date.now = () => base + 61 * 1000;
+    await go('/', { headers: { Cookie: c } });
+    assert.equal(asked.length, n + 1);
+  } finally { AbortSignal.timeout = realTimeout; Date.now = realNow; }
+});
+
+test('maintenance: a flag that was read is remembered for only a few seconds, so turning it on takes effect fast', { skip: !MAINT }, async () => {
+  const gm = await session({ roles: ['R2'] }, { username: 'gm' });
+  const w = await freshWorker(); scene = flag(false);
+  const base = later();
+  try {
+    Date.now = () => base;
+    calls.length = 0;
+    await goWith(w, '/', { headers: { Cookie: gm } });
+    scene = flag(true);
+    Date.now = () => base + 11 * 1000;
+    assert.equal((await goWith(w, '/', { headers: { Cookie: gm } })).status, 503);
+    assert.equal(maintCalls().length, 2);
+  } finally { Date.now = realNow; }
+});
+
+const presenceEnv = (count, fail) => {
+  const seen = [];
+  return {
+    seen,
+    env: Object.assign({}, env, { PRESENCE: { idFromName: () => 'all', get: () => ({ fetch: async (u, init) => { seen.push([u, init]); if (fail) throw new Error('down'); return new RealResponse(JSON.stringify({ count, names: [] })); } }) } })
+  };
+};
+async function cron(e) { const c = ctx(); await worker.scheduled({ cron: '* * * * *' }, e, c); await c.done(); }
+
+test('cron: off unless APP.cronWarm', { skip: CRON_WARM }, async () => {
+  const before = gasRaw().length;
+  await cron(presenceEnv(3).env);
+  assert.equal(gasRaw().length, before);
+});
+
+test('cron: asks Apps Script to warm only while someone is online; failures never throw', { skip: !CRON_WARM }, async () => {
+  scene = { gas: () => new RealResponse(JSON.stringify({ ok: true, rebuilt: true })) };
+  let before = gasRaw().length;
+  if (PRESENCE) {
+    const nobody = presenceEnv(0);
+    await cron(nobody.env);
+    assert.equal(gasRaw().length, before);                           // nobody online: nothing
+    assert.equal(nobody.seen.length, 1);
+    assert.equal(nobody.seen[0][1], undefined);                        // a plain count: no heartbeat, nobody is added
+  }
+  const some = presenceEnv(2);
+  await cron(some.env);
+  assert.equal(gasRaw().length, before + 1);
+  const u = new URL(gasRaw().pop().url);
+  assert.equal(u.searchParams.get('action'), 'warm'); assert.equal(u.searchParams.get('key'), 'gas-key');
+  before = gasRaw().length;
+  await cron(presenceEnv(0, true).env);                                // cannot tell who is online: warm anyway
+  assert.equal(gasRaw().length, before + 1);
+  scene = { gas: () => { throw new Error('network down'); } };
+  await cron(presenceEnv(2).env);                                      // no throw
+  scene = { gas: () => new RealResponse('<html>junk</html>', { status: 500 }) };
+  await cron(presenceEnv(2).env);
+});
+
+test('presence: a plain count (the cron) adds nobody; a heartbeat adds the person', { skip: !PRESENCE }, async () => {
+  const p = new mod.Presence({}, {});
+  let o = await (await p.fetch(new Request('https://presence/count'))).json();
+  assert.equal(o.count, 0);
+  o = await (await p.fetch(new Request('https://presence/ping', { method: 'POST', body: JSON.stringify({ id: '1', name: 'Ann' }) }))).json();
+  assert.equal(o.count, 1);
+  o = await (await p.fetch(new Request('https://presence/count'))).json();
+  assert.deepEqual([o.count, o.names], [1, ['Ann']]);
 });
