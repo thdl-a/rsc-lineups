@@ -193,7 +193,7 @@ function buildContracts_(id) {
     .map(function (r) { return [num_(r[0]), String(r[1]).trim(), num_(r[3])]; });
   addPromoted_(tiers, kRows);
 
-  return finish_('c', players, tiers, season_(ss));
+  return finish_('c', players, tiers, id ? season_(ss) : newestSeason_(season_(ss), otherSeason_('TIER_MAKER_ID')));
 }
 
 function buildTierMaker_(id) {
@@ -210,7 +210,7 @@ function buildTierMaker_(id) {
   });
   const tiers = readTiers_(sh.getRange('I2:S21').getValues());
   addPromoted_(tiers, kRows);
-  return finish_('tm', players, tiers, season_(ss));
+  return finish_('tm', players, tiers, id ? season_(ss) : newestSeason_(season_(ss), otherSeason_('CONTRACTS_ID')));
 }
 
 // Tier table rows (Contracts Tiers A:K or Tier Maker I:S share the same columns)
@@ -267,6 +267,20 @@ function finish_(src, players, tiers, season) {
 function season_(ss) {
   const m = String(ss.getName()).match(/\b(?:S|Season\s?)(\d{1,3})\b/i);
   return m ? 'S' + m[1] : '';
+}
+
+// The header shows the newest season found in either sheet's title (a Tier Maker already on S28 wins over
+// Contracts still on S27). Both payloads carry the same label, so members who cannot open the Tier Maker see it too.
+function seasonNum_(s) {
+  const m = /(\d+)/.exec(String(s || ''));
+  return m ? Number(m[1]) : -1;
+}
+function newestSeason_(a, b) { return seasonNum_(b) > seasonNum_(a) ? b : a; }
+function otherSeason_(prop) {
+  try {
+    const id = (PropertiesService.getScriptProperties().getProperty(prop) || '').trim();
+    return id ? season_(SpreadsheetApp.openById(id)) : '';
+  } catch (e) { return ''; }   // the other sheet is unreadable: this sheet's own season stands
 }
 
 function tab_(ss, name) {

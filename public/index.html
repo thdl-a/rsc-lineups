@@ -468,13 +468,18 @@ function canon(src, raw){
 }
 
 // ---------- header, tabs ----------
+// "S28" -> "Season 28". The newest season among the Contracts and Tier Maker titles is shown (the server already sends
+// the newest of both; this also covers a Tier Maker copy that is newer than the Contracts copy kept in this browser).
+function seasonNum(s){ var m = /(\d+)/.exec(String(s||'')); return m ? +m[1] : -1; }
+function seasonLabel(s){ var n = seasonNum(s); return n>=0 ? 'Season '+n : String(s||'').trim(); }
+function newestSeason(list){ var best = ''; list.forEach(function(s){ if (s && seasonNum(s) > seasonNum(best)) best = s; }); return best || (list.filter(Boolean)[0] || ''); }
 function renderHeader(){
   var d = DATA.c, pill = $('statusPill'); if (!d) return;
   if (d.stale) { pill.className='pill bad'; pill.textContent='Saved copy'; }
   else if (d.issues.length) { pill.className='pill warn'; pill.textContent=d.issues.length+' data note'+(d.issues.length>1?'s':''); }
   else { pill.className='pill ok'; pill.textContent=d.players.length+' players'; }
-  var sea = d.season || DBA_SEASON;
-  $('season').textContent = sea ? ' • '+sea : '';
+  var sea = newestSeason([d.season, DATA.tm && DATA.tm.season]) || DBA_SEASON;
+  $('season').textContent = sea ? ' • '+seasonLabel(sea) : '';
   $('updated').textContent = 'Data as of '+timeStr(d.builtAt);
   renderChecks();
 }
@@ -860,7 +865,7 @@ function shSend(save){
 function shInfoRow(label, s){
   if (!s) return '';
   if (!s.ok) return '<div style="margin-bottom:6px"><b>'+esc(label)+'</b>: <span style="color:var(--bad)">'+esc(s.error || 'Not available')+'</span></div>';
-  return '<div style="margin-bottom:6px"><b>'+esc(label)+'</b>: '+esc(s.name)+'<div class="note">'+(s.season?esc(s.season)+' · ':'')+esc(s.players)+' players · '+esc(s.tiers)+' tiers</div></div>';
+  return '<div style="margin-bottom:6px"><b>'+esc(label)+'</b>: '+esc(s.name)+'<div class="note">'+(s.season?esc(seasonLabel(s.season))+' · ':'')+esc(s.players)+' players · '+esc(s.tiers)+' tiers</div></div>';
 }
 function renderSheets(){
   var h = '<div class="layout"><div>';
@@ -884,7 +889,7 @@ function renderSheets(){
     var ks = [['contracts','Contracts'],['tierMaker','Tier Maker']].filter(function(k){ return SH.res.checked[k[0]]; });
     h += '<div class="banner '+(SH.res.ok?'ok':'bad')+'" style="margin:10px 0 0">'+(SH.res.ok ? 'Both look good. Click Save and switch to use them.' : esc(SH.res.message || 'Check failed.'))+
       '<ul style="margin:6px 0 0 18px;padding:0">'+ks.map(function(k){ var c = SH.res.checked[k[0]];
-        return '<li>'+esc(k[1])+': '+(c.ok ? esc(c.name)+(c.season?' ('+esc(c.season)+')':'')+', '+esc(c.players)+' players, '+esc(c.tiers)+' tiers' : esc(c.error))+'</li>'; }).join('')+'</ul></div>';
+        return '<li>'+esc(k[1])+': '+(c.ok ? esc(c.name)+(c.season?' ('+esc(seasonLabel(c.season))+')':'')+', '+esc(c.players)+' players, '+esc(c.tiers)+' tiers' : esc(c.error))+'</li>'; }).join('')+'</ul></div>';
   }
   if (SH.done) h += '<div class="banner ok" style="margin:10px 0 0">'+esc(SH.done)+'</div>';
   return h + '</div></div></div>';
