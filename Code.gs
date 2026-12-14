@@ -276,10 +276,18 @@ function seasonNum_(s) {
   return m ? Number(m[1]) : -1;
 }
 function newestSeason_(a, b) { return seasonNum_(b) > seasonNum_(a) ? b : a; }
+// Opening the other spreadsheet just for its title is slow, so the label is remembered for 6 hours (keyed by the sheet ID,
+// so a new season's sheet is looked up fresh). A season change in the title shows within 6 hours, or at once after the Sheets tab.
 function otherSeason_(prop) {
   try {
     const id = (PropertiesService.getScriptProperties().getProperty(prop) || '').trim();
-    return id ? season_(SpreadsheetApp.openById(id)) : '';
+    if (!id) return '';
+    const cache = CacheService.getScriptCache(), key = 'lt1_season_' + id;
+    const hit = cache.get(key);
+    if (hit !== null) return hit;
+    const s = season_(SpreadsheetApp.openById(id));
+    cache.put(key, s, 21600);
+    return s;
   } catch (e) { return ''; }   // the other sheet is unreadable: this sheet's own season stands
 }
 

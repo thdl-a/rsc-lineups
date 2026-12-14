@@ -392,15 +392,15 @@ async function refreshBehind(env, url, fwd, ctx, waitMs, ck) {
 // server, finds them. So the first visitor after a quiet period gets a stored copy at once instead of waiting for a read.
 async function warmData(env) {
   if (!env.GAS_URL || !env.GAS_SECRET) return 'off';
-  const out = [];
-  for (const ck of DATA_KEYS) {
+  // Both sheets are read at the same time (one slow read no longer holds up the other).
+  const out = await Promise.all(DATA_KEYS.map(async (ck) => {
     const q = new URLSearchParams({ action: 'data', key: env.GAS_SECRET });
     if (ck === 'tm') { q.set('src', 'tm'); q.set('tmrole', '1'); }
     const started = Date.now();
     const r = await callGas(env, '?' + q, null, BG_TIMEOUT_MS);
-    if (r.good) { await cachePut(env, null, r.text, started, ck, true); out.push(ck + ': ok'); }
-    else out.push(ck + ': ' + (r.fail || 'not stored'));
-  }
+    if (r.good) { await cachePut(env, null, r.text, started, ck, true); return ck + ': ok'; }
+    return ck + ': ' + (r.fail || 'not stored');
+  }));
   const msg = out.join(', ');
   console.log('warm data: ' + msg);
   return msg;
