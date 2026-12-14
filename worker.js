@@ -22,8 +22,10 @@
 // Cron (only with APP.cronWarm and a "triggers" entry in wrangler.jsonc): every minute, while someone is online,
 // asks Apps Script to re-read the sheet (?action=warm), so changes in the sheet reach the site within about a minute.
 
-// ---- Per-app settings: the ONLY part that differs between the DBA and Lineups. ----
-// Everything below this block is identical in both repos; copy fixes across as they are.
+// ---- Per-app settings for RSC Lineups & Tryouts. ----
+// This file is independent of the DBA's worker.js. The two started from the same code and have since diverged
+// (KV cache, cron warm-up and the Sheets API live only here). A fix made here is NOT copied to the DBA
+// automatically: port it by hand, and test it there first.
 const APP = {
   title: 'RSC Lineups & Tryouts',
   requireRole: false,               // any member of the RSC server

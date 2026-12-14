@@ -10,6 +10,8 @@ It replaces the "RSC Lineups & Tryouts" Google Sheet template. There are no copi
 - **Live page:** https://lineups.rscna.workers.dev/ (sign in with Discord: members of the RSC server)
 - **Live demo:** https://lineups.rscna.workers.dev/demo, open to anyone, invented sample data, no sign-in. The demo's Tier Maker needs no passcode.
 
+**Independent of the Trade Hub (DBA).** This site has its own repo, Worker, Apps Script project and KV store. Deploying or changing it never touches the DBA, and the reverse. The two `worker.js` files started from the same code and have diverged, so a bug fix in one is not copied to the other: make it in each file and test it there. The one shared piece is the deploy script `.clasp-tool\deploy.ps1`; a change to it affects both sites' deploys.
+
 ## Using it
 
 ### Lineups
