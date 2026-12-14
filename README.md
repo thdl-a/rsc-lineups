@@ -8,7 +8,7 @@ A web page for RSC 3s GMs and management to:
 It replaces the "RSC Lineups & Tryouts" Google Sheet template. There are no copies to make and no sheets to link. Open the page and go.
 
 - **Live page:** https://lineups.rscna.workers.dev/ (sign in with Discord: members of the RSC server)
-- **Live demo:** https://lineups.rscna.workers.dev/demo, open to anyone, invented sample data, no sign-in. The Tier Maker passcode in the demo is `demo`.
+- **Live demo:** https://lineups.rscna.workers.dev/demo, open to anyone, invented sample data, no sign-in. The demo's Tier Maker needs no passcode.
 
 ## Using it
 
@@ -23,7 +23,7 @@ It replaces the "RSC Lineups & Tryouts" Google Sheet template. There are no copi
 4. Tick **Played** after a lineup plays. The row greys out, and the Played column counts each player's games. Amber means that player is behind the others.
 
 ### Tryouts
-1. Choose the **Player source**: Contracts, or Tier Maker 🔒 (management only: Admins, General Managers and Assistant GMs open it automatically when signed in; anyone else needs the passcode).
+1. Choose the **Player source**: Contracts, or Tier Maker 🔒 (management only: Admins, General Managers and Assistant GMs see it when signed in; nobody else, there is no passcode).
 2. Pick the tier and enter 6 or 7 players. Any name works (e.g. `P1`); unknown names just have no MMR.
 3. For 7 players, pick a schedule:
    - **7 games**: everyone sits once and teams up with every other player exactly twice.
@@ -41,7 +41,7 @@ It replaces the "RSC Lineups & Tryouts" Google Sheet template. There are no copi
 
 ### Saving and sharing
 - Your setup saves automatically in your browser.
-- **🔗 Copy link** copies a short link that opens your exact setup (players, tier, played games, wins). The Tier Maker passcode is never included. Older long links still work.
+- **🔗 Copy link** copies a short link that opens your exact setup (players, tier, played games, wins). Tier Maker data is never included. Older long links still work.
 - **Copy for Discord** copies a text summary of lineups or tryout results.
 
 ### Player list
@@ -65,7 +65,7 @@ It replaces the "RSC Lineups & Tryouts" Google Sheet template. There are no copi
 ```
                                                          ┌─► Contracts sheet
 Browser ──► Cloudflare Worker (worker.js) ──key──► Apps Script (Code.gs)
-            Discord sign-in, 60 s cache, /demo           └─► Tier Maker sheet (passcode)
+            Discord sign-in, shared copy in KV, /demo     └─► Tier Maker sheet (management roles only)
 ```
 
 - **`public/index.html`**: the whole app (one file). Schedules, MMR rules, cap checks and saving all run in the browser. It loads data from `/api/data` on the same site.
@@ -74,7 +74,7 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Apps Script (
   - Contracts → `Contracts` (players, with tier in column J), `Tiers` (min/max/cap), `Count/Keeper` (promoted MMR)
   - Tier Maker → `GM Tier List` (players, tier table, promoted MMR)
 
-  Tier Maker data is returned only when the passcode matches the script property `TM_KEY`.
+  Tier Maker data is returned only when the Worker says the member holds a management role (`tmrole=1`). There is no passcode.
 
 ## How auth works
 
@@ -83,7 +83,9 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Apps Script (
 3. On the way back, the Worker checks membership in the RSC server (`GET /users/@me/guilds/{GUILD_ID}/member`). A 200 response means the visitor gets in; a 404 means they are not a member and get "Join the RSC server". The Discord token is revoked right after this check.
 4. The Worker sets an HMAC-signed, `HttpOnly; Secure; SameSite=Lax` cookie holding the Discord id, the username and an expiry 3 days out (`sessionDays` in the `APP` block of `worker.js`). Nothing is stored on the server.
 5. Apps Script answers only when the Worker's shared key (`GAS_SECRET`) matches. A direct call to the `/exec` link without the key returns `{"error":"unauthorized"}`.
-6. The Tier Maker opens one of two ways. **By role:** the session also keeps the member's Discord role ids; a member with any role in `TM_ROLE_IDS` (Admin, General Manager, Assistant GM) needs no passcode: the Worker tells Apps Script `tmrole=1` (only the Worker can set it; it drops anything the browser sends, and Apps Script honours it only with the shared `GAS_SECRET`). **By passcode:** everyone else enters `TM_KEY`; the page sends it as `tmkey`, the Worker passes it through, and Apps Script checks it. Roles are read at sign-in (every 3 days), so a changed role takes effect at the next sign-in.
+6. The Tier Maker opens only for management. The session keeps the member's Discord role ids; a member with any role in `TM_ROLE_IDS` (Admin, General Manager, Assistant GM) gets it: the Worker tells Apps Script `tmrole=1` (only the Worker can set it; it drops anything the browser sends, and Apps Script honours it only with the shared `GAS_SECRET`). Anyone else gets a 403 from `/api/data?src=tm` and nothing is read. Roles are read at sign-in (every 3 days), so a changed role takes effect at the next sign-in.
+7. **Sheets tab (Admin role only):** `/api/sheets` lets an Admin check and change `CONTRACTS_ID` / `TIER_MAKER_ID` from the site. Apps Script opens each pasted sheet the way the site reads it and reports the name, season, players and tiers; only after a clean check does Save write the properties and bump `DATA_VER`, which retires every cached copy (Apps Script cache keys carry it). The Worker also clears its copies and re-reads at once.
+8. **Speed:** a Cloudflare cron every 5 minutes reads both sheets and stores them in the KV namespace `DATA_KV`. `/api/data` answers from memory, then KV; a copy up to 15 minutes old is answered at once while a fresh read runs behind (a visitor waits at most 0.8 s, and the page asks again 6 s later). The page also keeps the last data in `localStorage` and shows it instantly. (The Cache API does nothing on `*.workers.dev`, which is why KV is used.)
 
 **Security headers.** Every response gets `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `X-Frame-Options: DENY`. Pages also get a strict `Content-Security-Policy`: scripts run only if they carry a nonce that is new for every response (the Worker stamps it on each `<script>`), and the page may connect, load images and submit forms only to this site; no other site may frame it. It is a second lock behind the page's own escaping. Keep new page code inside `<script>` tags: inline `onclick="..."` handlers, `javascript:` links and outside URLs are blocked (a test in `test/worker.test.mjs` checks this). Because the nonce changes, pages are never served from a cached copy without asking: the demo and other public pages are `no-cache`, and the signed-in page stays `private, no-store` because it shows the username.
 
@@ -92,14 +94,14 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Apps Script (
 | `DISCORD_CLIENT_ID`, `GUILD_ID`, `GAS_URL`, `TM_ROLE_IDS` | `wrangler.jsonc` vars |
 | `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, `GAS_SECRET` | Worker secrets (`wrangler secret put NAME`) |
 | `DEV_IDS` | Worker secret (optional): Discord ids of the site's developer(s). They always get in, even outside the server, and hold the Admin role (and the Tier Maker roles in Lineups). The id comes from Discord's own sign-in answer, so it cannot be claimed. Kept as a secret so it is not in the public repo. |
-| `GAS_SECRET`, `TM_KEY`, `CONTRACTS_ID`, `TIER_MAKER_ID` | Apps Script > Project Settings > Script properties |
+| `GAS_SECRET`, `CONTRACTS_ID`, `TIER_MAKER_ID`, `DATA_VER` | Apps Script > Project Settings > Script properties (`CONTRACTS_ID`, `TIER_MAKER_ID` and `DATA_VER` are changed by the Sheets tab) |
 
 None of the secrets are in this repo.
 
 ## Demo mode
 
 `/demo` serves the same page. The page sees `/demo` in its path and switches to demo mode:
-- It loads `public/demo-data.json` (Contracts) and `public/demo-data-tm.json` (Tier Maker, passcode `demo`) and makes no Apps Script calls.
+- It loads `public/demo-data.json` (Contracts) and `public/demo-data-tm.json` (Tier Maker) and makes no Apps Script calls.
 - Your demo setup is saved separately from your real one.
 - The header shows "Demo – sample data".
 
@@ -111,8 +113,8 @@ The data is invented: fake players with made-up MMRs across all 10 tiers. It is 
 
 | Task | What to do |
 |---|---|
-| New season / new sheets | In Apps Script > Project Settings > Script Properties, change `CONTRACTS_ID` and `TIER_MAKER_ID` to the new sheets' IDs (the part of the link between `/d/` and `/edit`), then run `testRead`. No code edit and no redeploy. The Draft Board's season label (`Import!B1` / `B3`) sets the header. |
-| Change the Tier Maker passcode | Apps Script → Project Settings → Script properties → edit `TM_KEY`. No redeploy needed. |
+| New season / new sheets | An Admin opens the **Sheets** tab, pastes both links, clicks **Check**, then **Save and switch**. No code edit and no redeploy. (By hand: change `CONTRACTS_ID`, `TIER_MAKER_ID` and `DATA_VER` in Script Properties.) The Draft Board's season label (`Import!B1` / `B3`) sets the header. |
+| Who can open the Tier Maker | Edit `TM_ROLE_IDS` in `wrangler.jsonc` and deploy. |
 | Change `Code.gs` | Save, then deploy a **New version** (the URL stays the same). |
 | Change the page or Worker | Edit `public/index.html` or `worker.js` and push to `main`. Workers Builds deploys in about a minute. |
 | Rotate a secret | `npx wrangler secret put NAME`. For `GAS_SECRET`, also update the Script property. Changing `SESSION_SECRET` signs everyone out. |

@@ -177,9 +177,10 @@ header #signout button{width:100%;text-align:left;padding:7px 8px}
 'use strict';
 
 // Demo mode (/demo): sample data from demo-data.json (Contracts) and demo-data-tm.json
-// (Tier Maker, passcode "demo"); no Apps Script calls.
+// (Tier Maker); no Apps Script calls.
 var DEMO = /^\/demo(\/|$)/.test(location.pathname);
-var STATE_KEY = DEMO ? 'rsclt_demo' : 'rsclt', PASS_KEY = DEMO ? 'rsclt_demo_key' : 'rsclt_key';
+var STATE_KEY = DEMO ? 'rsclt_demo' : 'rsclt', CACHE_KEY = 'rsclt_data_';   // CACHE_KEY + c|tm: the last data, shown at once on the next visit
+try { localStorage.removeItem('rsclt_key'); localStorage.removeItem('rsclt_demo_key'); } catch(e) {}   // the old Tier Maker passcode is gone
 
 // Data goes through the Worker on this site (it adds the Apps Script key and checks the sign-in).
 var API_URL = '/api/data';
@@ -195,7 +196,9 @@ if (!DEMO) try {
   }).catch(function(){});
 } catch(e){}
 
-var TABS = [['L','Lineups'],['T','Tryouts']];
+var TABS_BASE = [['L','Lineups'],['T','Tryouts']];
+var IS_ADMIN = false;   // the Sheets tab is for Admins only (/api/access says so; the server checks it again on every call)
+function tabList(){ return IS_ADMIN ? TABS_BASE.concat([['S','Sheets']]) : TABS_BASE; }
 var SLOTS = 7;
 var AUTO_MS = 300000, IDLE_MS = 1800000;
 
@@ -239,8 +242,9 @@ var S = {
   T:{t:'', src:'c', sch:'7', p:blanks(), m:true, lo:false, w:{}}  // w: {"7|7": {"1":"b","2":"o"}, "6": {...}}
 };
 var DATA = {c:null, tm:null};
-var TM_KEY = '';
-var TM_ROLE = false;   // true when this member's Discord role opens the Tier Maker without the passcode (/api/access)
+
+var TM_ROLE = DEMO;   // true for members with a management Discord role (/api/access); the Tier Maker is for them only
+var ACCESS_KNOWN = DEMO;   // /api/access has answered
 var tmMsg = '', loading = {c:false, tm:false}, lastLoad = 0, lastActivity = Date.now(), showChecks = false;
 
 function merge(t,s){ if (!s||typeof s!=='object') return; for (var k in s) if (t.hasOwnProperty(k)) { if (t[k] && typeof t[k]==='object' && !Array.isArray(t[k]) && k!=='w') merge(t[k],s[k]); else t[k]=s[k]; } }
@@ -254,7 +258,7 @@ function sanitize(){
   if (!S.T.w || typeof S.T.w!=='object') S.T.w = {};
   if (S.T.src!=='tm') S.T.src='c';
   if (['7','14','70'].indexOf(S.T.sch)<0) S.T.sch='7';
-  if (S.tab!=='T') S.tab='L';
+  if (S.tab!=='T' && !(S.tab==='S' && IS_ADMIN)) S.tab='L';
 }
 // Compact share link: #c=tab_tier_players_showMMR_played_tryTier_src_sched_tryPlayers_showMMR_wins6_wins7_wins14_wins70
 // Names are percent-encoded (every punctuation mark too) so "_" and "." are safe separators.
@@ -303,7 +307,7 @@ function decodeState(s){
   else {   // a link carries the setup, but not this personal preference: keep your own
     try { var mine = JSON.parse(localStorage.getItem(STATE_KEY) || 'null') || {}; ['L','T'].forEach(function(k){ if (mine[k]) S[k].lo = mine[k].lo===true; }); } catch(e) {}
   }
-  try { TM_KEY = localStorage.getItem(PASS_KEY) || ''; } catch(e) {}
+
   sanitize();
 })();
 function persist(){
@@ -368,7 +372,7 @@ function index(raw){
 }
 function apiUrl(src, force){
   var q = [];
-  if (src==='tm') { q.push('src=tm'); if (TM_KEY) q.push('tmkey='+encodeURIComponent(TM_KEY)); }
+  if (src==='tm') q.push('src=tm');
   if (force) q.push('force=1');
   return API_URL + (q.length ? '?'+q.join('&') : '');
 }
@@ -382,32 +386,45 @@ function apiText(r){
 function signInLink(){ return '<a href="/auth/login?next='+encodeURIComponent(location.pathname+location.search+location.hash)+'">Sign in again</a>'; }
 // Demo: same JSON shapes as getData_() in Code.gs, read from files next to the page.
 function demoFetch(src){
-  if (src==='tm' && TM_KEY!=='demo') return new Promise(function(res){ setTimeout(function(){ res(JSON.stringify({error:'bad_key'})); }, 400); });
+
   return fetch(src==='tm' ? 'demo-data-tm.json' : 'demo-data.json', {cache:'no-cache'})
     .then(function(r){ if (!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
     .then(function(raw){ raw.builtAt = Date.now(); return JSON.stringify(raw); });
 }
+// The last data is kept in this browser and shown at once on the next visit, while a fresh copy is fetched. The Tier
+// Maker copy is kept only for management roles and is removed on sign-out and when the role is gone.
+function cacheSave(src, raw){ if (DEMO) return; try { localStorage.setItem(CACHE_KEY+src, JSON.stringify(raw)); } catch(e) {} }
+function cacheLoad(src){
+  if (DEMO) return null;
+  try { var r = JSON.parse(localStorage.getItem(CACHE_KEY+src) || 'null'); if (r && Array.isArray(r.tiers) && Array.isArray(r.players) && Date.now()-r.builtAt < 7*86400000) return r; } catch(e) {}
+  return null;
+}
+function cacheDrop(src){ try { localStorage.removeItem(CACHE_KEY+src); } catch(e) {} }
+var staleTries = {c:0, tm:0};
 function load(src, force){
   if (loading[src]) return;
-  if (src==='tm' && !TM_KEY && !TM_ROLE) return;
+  if (src==='tm' && !TM_ROLE) return;
   loading[src] = true; setBusy();
-  (DEMO ? demoFetch(src) : fetch(apiUrl(src, force), {cache:'no-store'}).then(apiText)).then(function(text){
+  var xc = '';
+  (DEMO ? demoFetch(src) : fetch(apiUrl(src, force), {cache:'no-store'}).then(function(r){ xc = r.headers.get('X-Cache') || ''; return apiText(r); })).then(function(text){
     loading[src] = false; setBusy();
     var raw; try { raw = JSON.parse(text); } catch(e) { throw new Error('Unexpected reply from the data endpoint'); }
     if (raw.error) {
       if (src==='tm') {
         DATA.tm = null;
-        if (raw.error==='bad_key') { tmMsg = 'Wrong passcode.'; TM_KEY=''; try{localStorage.removeItem(PASS_KEY);}catch(e){} }
-        else if (raw.error==='locked') tmMsg = 'Too many wrong passcodes. Try again in 10 minutes.';
-        else if (raw.error==='no_key_set') tmMsg = 'Tier Maker passcode is not set up on the server yet.';
+        if (raw.error==='forbidden') { TM_ROLE = false; cacheDrop('tm'); tmMsg = ''; if (S.T.src==='tm') { S.T.src='c'; S.T.t=''; } }
         else tmMsg = 'Could not read the Tier Maker: '+(raw.message||raw.error);
         render(); return;
       }
       throw new Error(raw.message || raw.error);
     }
     DATA[src] = index(raw);
+    if (!raw.stale) cacheSave(src, raw);
     if (src==='tm') { tmMsg=''; }
     if (src==='c') lastLoad = Date.now();
+    // The server answered with an older copy while it reads a fresh one behind: ask again shortly (at most twice).
+    if (xc==='STALE' && staleTries[src] < 2) { staleTries[src]++; setTimeout(function(){ load(src); }, 6000); }
+    else if (xc!=='STALE') staleTries[src] = 0;
     fixState(); renderHeader(); renderTabs(); render();
   }).catch(function(err){
     loading[src] = false; setBusy();
@@ -475,16 +492,18 @@ function renderChecks(){
   }
   el.innerHTML=h; el.className=h?'':'hidden';
 }
-function renderTabs(){ $('tabs').innerHTML = TABS.map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join(''); }
+function renderTabs(){ $('tabs').innerHTML = tabList().map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join(''); }
 function render(){
   if (!DATA.c) return;
   // keep keyboard focus on the same field after re-rendering
   var ae = document.activeElement, sel = null;
+  if (S.tab==='S' && IS_ADMIN && ae && ae.dataset && ae.dataset.sh) return;   // do not rebuild the page under someone who is typing a link
   if (ae && ae.dataset && $('view').contains(ae)) {
-    if (ae.dataset.slot) sel = '[data-tabk="'+ae.dataset.tabk+'"][data-slot="'+ae.dataset.slot+'"]';
+    if (ae.dataset.sh) sel = '[data-sh="'+ae.dataset.sh+'"]';
+    else if (ae.dataset.slot) sel = '[data-tabk="'+ae.dataset.tabk+'"][data-slot="'+ae.dataset.slot+'"]';
     else if (ae.dataset.k) sel = '[data-k="'+ae.dataset.k+'"]';
   }
-  $('view').innerHTML = S.tab==='T' ? renderT() : renderL();
+  $('view').innerHTML = S.tab==='S' && IS_ADMIN ? renderSheets() : S.tab==='T' ? renderT() : renderL();
   if (sel) { var n = document.querySelector(sel); if (n) n.focus(); }
   persist();
 }
@@ -595,7 +614,7 @@ function renderT(){
 
   var h = '<div class="layout"><div>';
   h += '<div class="box"><h3>Settings</h3><div class="set">'+
-    '<span class="k">Player source</span><select data-k="T.src">'+opts([['c','Contracts'],['tm','Tier Maker 🔒']], src)+'</select>'+
+    '<span class="k">Player source</span><select data-k="T.src">'+opts(TM_ROLE || (src==='tm' && !ACCESS_KNOWN) ? [['c','Contracts'],['tm','Tier Maker 🔒']] : [['c','Contracts']], src)+'</select>'+
     '<span class="k">Tier</span><select data-k="T.t"'+(d?'':' disabled')+'>'+opts(tierNames.map(function(x){return [x,x];}), S.T.t, '— select tier —')+'</select>'+
     '<span class="k">MMR cap</span><span class="v">'+(t?esc(t.cap):'')+'</span>'+
     '<span class="k">Tier min</span><span class="v">'+(t?esc(t.min):'')+'</span>'+
@@ -605,11 +624,10 @@ function renderT(){
     tierBox('T',src)+
   '</div>';
   if (src==='tm') {
-    if (!d && TM_ROLE && !tmMsg) h += '<div class="note" style="margin-top:8px">Unlocking the Tier Maker with your Discord role…</div>';
-    else if (!d) h += '<div class="lock"><div class="note" style="margin-bottom:6px">Tier Maker is management only. Enter the passcode.'+(DEMO?' In the demo it is <b>demo</b>.':'')+'</div>'+
-      '<div class="row"><input type="password" id="tmKey" placeholder="Passcode" autocomplete="current-password"><button class="primary" data-act="unlock"'+(loading.tm?' disabled':'')+'>'+(loading.tm?'Checking…':'Unlock')+'</button></div>'+
-      (tmMsg?'<div class="pmsg" style="margin:6px 0 0">'+esc(tmMsg)+'</div>':'')+'</div>';
-    else h += '<div class="note" style="margin-top:8px">Tier Maker unlocked'+(TM_ROLE?' by your Discord role':'')+' (as of '+timeStr(d.builtAt)+').'+(TM_ROLE?'':' <button data-act="lock" style="padding:1px 8px;font-size:12px">Lock</button>')+'</div>';
+    if (!TM_ROLE) h += '<div class="lock"><div class="note">The Tier Maker is for management only.'+(ACCESS_KNOWN?'':' Checking your access…')+'</div></div>';
+    else if (!d && !tmMsg) h += '<div class="note" style="margin-top:8px">Loading the Tier Maker…</div>';
+    else if (!d) h += '<div class="lock"><div class="pmsg" style="margin:0">'+esc(tmMsg)+'</div></div>';
+    else h += '<div class="note" style="margin-top:8px">Tier Maker (management only), as of '+timeStr(d.builtAt)+'.</div>';
   }
   h += '</div>';
 
@@ -651,7 +669,7 @@ function helpT(){
   return '<details class="help"><summary>READ THIS BEFORE YOU DM</summary><ul>'+
     '<li>Pick 6 or 7 players and the tier. You can type any name (e.g. P1); unknown names just have no MMR.</li>'+
     '<li>Player MMR is their base MMR, unless they come from a lower tier. Promoted players (amber) count at the highest MMR in the selected tier\'s second-to-last Keeper round.</li>'+
-    '<li>Player source: Contracts uses the contracts sheet. Tier Maker (management only) needs the passcode.</li>'+
+    '<li>Player source: Contracts uses the contracts sheet. Tier Maker is for management roles only.</li>'+
     '<li>7-player schedule: 7 games = everyone sits once and teams up with every other player exactly twice. 14 = the same twice with sides swapped. 70 = every possible split. 6 players always use all 10 splits.</li>'+
     '<li>After each game, click the winning team. Click again to undo.</li>'+
     '<li>Top MMR = the team total. Bottom = room for a 4th player. <span class="ok">Green</span>: a tier max 4th fits. <span class="bad">Red</span>: won\'t fit even with a tier min 4th.</li>'+
@@ -797,8 +815,92 @@ document.addEventListener('keydown', function(e){
 window.addEventListener('resize', sugPos);
 document.addEventListener('scroll', function(e){ if (!sug.el || e.target===sug.el) return; sugPos(); }, true);
 
+// ---------- Sheets tab (Admins only) ----------
+// Which spreadsheets the site reads. Everything is checked on the server before it changes anything; Save is only
+// possible after a successful Check of exactly what is in the two fields.
+var SH = {info:null, loading:false, err:'', cIn:'', tIn:'', busy:'', res:null, resErr:'', checked:'', done:''};
+function shKey(){ return SH.cIn.trim()+'|'+SH.tIn.trim(); }
+function shRead(r){
+  return r.text().then(function(t){
+    if (r.status===401) { var e = new Error('Your sign-in has expired.'); e.auth = true; throw e; }
+    try { return JSON.parse(t); } catch(x) { throw new Error('Unexpected reply from the server'); }
+  });
+}
+function shLoad(){
+  if (DEMO || SH.loading) return;
+  SH.loading = true; SH.err = ''; if (S.tab==='S') render();
+  fetch('/api/sheets', {cache:'no-store'}).then(shRead).then(function(o){
+    SH.loading = false;
+    if (o.error) { SH.err = o.message || o.error; SH.info = null; } else SH.info = o;
+    if (S.tab==='S') render();
+  }).catch(function(e){ SH.loading = false; SH.err = (e && e.message) || 'Could not reach the server'; if (S.tab==='S') render(); });
+}
+function shSend(save){
+  if (SH.busy || DEMO) return;
+  var key = shKey();
+  if (save && SH.checked!==key) return;
+  SH.busy = save ? 'save' : 'check'; SH.resErr = ''; SH.res = null; SH.done = ''; render();
+  fetch('/api/sheets', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({contracts:SH.cIn.trim(), tierMaker:SH.tIn.trim(), save:!!save})})
+    .then(shRead).then(function(o){
+      SH.busy = '';
+      if (o.error && o.error!=='check_failed') SH.resErr = o.message || o.error;
+      else {
+        SH.res = o;
+        if (o.ok && !o.saved) SH.checked = key;
+        if (o.saved) {
+          SH.checked = ''; SH.cIn = ''; SH.tIn = ''; SH.res = null; SH.info = null;
+          SH.done = 'Saved. The site now reads the new sheet(s). Everyone sees them within about two minutes.';
+          load('c', true); if (TM_ROLE) load('tm', true);
+          shLoad();
+        }
+      }
+      render();
+    }).catch(function(e){ SH.busy = ''; SH.resErr = (e && e.message) || 'Could not reach the server'; render(); });
+}
+function shInfoRow(label, s){
+  if (!s) return '';
+  if (!s.ok) return '<div style="margin-bottom:6px"><b>'+esc(label)+'</b>: <span style="color:var(--bad)">'+esc(s.error || 'Not available')+'</span></div>';
+  return '<div style="margin-bottom:6px"><b>'+esc(label)+'</b>: '+esc(s.name)+'<div class="note">'+(s.season?esc(s.season)+' · ':'')+esc(s.players)+' players · '+esc(s.tiers)+' tiers</div></div>';
+}
+function renderSheets(){
+  var h = '<div class="layout"><div>';
+  h += '<div class="box"><h3>Sheets in use</h3>';
+  if (SH.loading && !SH.info) h += '<div class="note">Reading the sheets…</div>';
+  else if (SH.err) h += '<div class="pmsg" style="margin:0">'+esc(SH.err)+'</div>';
+  else if (SH.info) {
+    h += shInfoRow('Contracts', SH.info.contracts) + shInfoRow('Tier Maker', SH.info.tierMaker);
+    if (SH.info.at) h += '<div class="note">Last changed '+esc(new Date(SH.info.at).toLocaleString())+(SH.info.by ? ' by '+esc(SH.info.by) : '')+'.</div>';
+  }
+  h += '<div class="row" style="margin-top:8px"><button data-act="shReload"'+(SH.loading?' disabled':'')+'>Reload</button></div></div></div><div>';
+  var key = shKey(), any = !!(SH.cIn.trim() || SH.tIn.trim()), canSave = SH.checked && SH.checked===key && !SH.busy;
+  h += '<div class="box"><h3>Change sheets</h3>'+
+    '<div class="note" style="margin-bottom:8px">Paste a Google Sheets link (or its ID). Leave a field empty to keep the sheet now in use. The sheet must be shared with the Google account that owns the Apps Script. Check reads it first; nothing changes until you Save.</div>'+
+    '<div class="set"><span class="k">Contracts</span><input type="text" data-sh="c" value="'+esc(SH.cIn)+'" placeholder="Paste a Google Sheets link" autocomplete="off" spellcheck="false">'+
+    '<span class="k">Tier Maker</span><input type="text" data-sh="t" value="'+esc(SH.tIn)+'" placeholder="Paste a Google Sheets link" autocomplete="off" spellcheck="false"></div>'+
+    '<div class="row" style="margin-top:10px"><button data-act="shCheck"'+(any && !SH.busy?'':' disabled')+'>'+(SH.busy==='check'?'Checking…':'Check')+'</button>'+
+    '<button class="primary" data-act="shSave"'+(canSave?'':' disabled')+'>'+(SH.busy==='save'?'Saving…':'Save and switch')+'</button></div>';
+  if (SH.resErr) h += '<div class="banner bad" style="margin:10px 0 0">'+esc(SH.resErr)+'</div>';
+  if (SH.res && SH.res.checked) {
+    var ks = [['contracts','Contracts'],['tierMaker','Tier Maker']].filter(function(k){ return SH.res.checked[k[0]]; });
+    h += '<div class="banner '+(SH.res.ok?'ok':'bad')+'" style="margin:10px 0 0">'+(SH.res.ok ? 'Both look good. Click Save and switch to use them.' : esc(SH.res.message || 'Check failed.'))+
+      '<ul style="margin:6px 0 0 18px;padding:0">'+ks.map(function(k){ var c = SH.res.checked[k[0]];
+        return '<li>'+esc(k[1])+': '+(c.ok ? esc(c.name)+(c.season?' ('+esc(c.season)+')':'')+', '+esc(c.players)+' players, '+esc(c.tiers)+' tiers' : esc(c.error))+'</li>'; }).join('')+'</ul></div>';
+  }
+  if (SH.done) h += '<div class="banner ok" style="margin:10px 0 0">'+esc(SH.done)+'</div>';
+  return h + '</div></div></div>';
+}
+
 // ---------- events ----------
 function setPath(path, val){ var a=path.split('.'), o=S; for (var i=0;i<a.length-1;i++) o=o[a[i]]; o[a[a.length-1]]=val; }
+document.addEventListener('input', function(e){
+  var el = e.target; if (!el.dataset || !el.dataset.sh) return;
+  lastActivity = Date.now();
+  if (el.dataset.sh==='c') SH.cIn = el.value; else SH.tIn = el.value;
+  var sv = document.querySelector('[data-act="shSave"]'), ck = document.querySelector('[data-act="shCheck"]'), key = shKey();
+  if (sv) sv.disabled = !(SH.checked && SH.checked===key && !SH.busy);   // editing a link cancels the earlier check
+  if (ck) ck.disabled = !(SH.cIn.trim() || SH.tIn.trim()) || !!SH.busy;
+});
+document.addEventListener('submit', function(e){ if (e.target.closest && e.target.closest('#signout')) { cacheDrop('tm'); } });   // signing out removes the Tier Maker copy kept here
 document.addEventListener('change', function(e){
   var el = e.target; lastActivity = Date.now();
   if (el.dataset.slot) {
@@ -817,22 +919,12 @@ document.addEventListener('change', function(e){
   } else if (el.dataset.k) {
     var val = el.type==='checkbox' ? el.checked : el.value;
     setPath(el.dataset.k, val);
-    if (el.dataset.k==='T.src') { S.T.t=''; if (val==='tm' && (TM_KEY || TM_ROLE) && !DATA.tm) load('tm'); }
+    if (el.dataset.k==='T.src') { S.T.t=''; if (val==='tm' && TM_ROLE) load('tm'); }
     if (el.dataset.k==='L.t' || el.dataset.k==='L.lo') enforceTier('L');
     if (el.dataset.k==='T.t' || el.dataset.k==='T.lo') enforceTier('T');
     render();
   }
 });
-document.addEventListener('keydown', function(e){
-  if (e.key==='Enter' && e.target.id==='tmKey') { e.preventDefault(); unlock(); }
-});
-function unlock(){
-  var v = ($('tmKey')||{}).value || '';
-  if (!v) return;
-  TM_KEY = v; tmMsg='';
-  try { localStorage.setItem(PASS_KEY, v); } catch(e) {}
-  load('tm'); render();
-}
 document.addEventListener('click', function(e){
   lastActivity = Date.now();
   var tgt = e.target;   // clicking a slot that already has the cursor (e.g. after a pick) opens its list
@@ -845,9 +937,9 @@ document.addEventListener('click', function(e){
     return;
   }
   var el = e.target.closest('button'); if (!el) return;
-  if (el.dataset.tab) { S.tab = el.dataset.tab; renderTabs(); render(); return; }
+  if (el.dataset.tab) { S.tab = el.dataset.tab; renderTabs(); render(); if (S.tab==='S' && !SH.info && !SH.loading) shLoad(); return; }
   if (el.dataset.themeSet) { THEME = el.dataset.themeSet; try { localStorage.setItem('rsclt_theme', THEME); } catch(x) {} applyTheme(); return; }
-  if (el.id==='refreshBtn') { load('c', true); if (DATA.tm || (S.T.src==='tm' && TM_KEY)) load('tm', true); return; }
+  if (el.id==='refreshBtn') { load('c', true); if (TM_ROLE && (DATA.tm || S.T.src==='tm')) load('tm', true); return; }
   if (el.id==='statusPill') { if (DATA.c) { showChecks=!showChecks; renderChecks(); } return; }
   if (el.id==='linkBtn') { persist(); copyText(location.href); return; }
   if (el.dataset.win) {
@@ -862,8 +954,10 @@ document.addEventListener('click', function(e){
   else if (a==='Tclear') { S.T.p = blanks(); S.T.w = {}; render(); }
   else if (a==='TclearWins') { S.T.w = {}; render(); }
   else if (a==='Tcopy') copyT();
-  else if (a==='unlock') unlock();
-  else if (a==='lock') { TM_KEY=''; DATA.tm=null; try{localStorage.removeItem(PASS_KEY);}catch(x){} S.T.src='c'; S.T.t=''; render(); }
+  else if (a==='shCheck') shSend(false);
+  else if (a==='shSave') shSend(true);
+  else if (a==='shReload') { SH.info = null; shLoad(); }
+
 });
 
 // auto refresh while the page is visible and in use
@@ -879,11 +973,29 @@ document.addEventListener('visibilitychange', function(){
 applyTheme();
 if (DEMO) $('who').innerHTML = '<span class="demo-badge" title="Invented data. Nothing is sent anywhere.">Demo – sample data</span>';
 renderTabs();
+// Show the last data at once (if this browser has it) while a fresh copy is fetched.
+(function(){
+  var c = cacheLoad('c');
+  if (!c) return;
+  try { DATA.c = index(c); fixState(); renderHeader(); render(); } catch(e) { DATA.c = null; cacheDrop('c'); }
+})();
 load('c');
-if (S.T.src==='tm' && TM_KEY) load('tm');
-// A member with an allowed Discord role gets the Tier Maker without the passcode.
+if (DEMO && S.T.src==='tm') load('tm');
+// Management roles get the Tier Maker, Admins also the Sheets tab. The server checks both again on every call.
 if (!DEMO) fetch('/api/access', {cache:'no-store'}).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
-  if (j && j.tm === true) { TM_ROLE = true; if (S.T.src==='tm' && !DATA.tm) load('tm'); render(); }
+  if (!j) return;
+  ACCESS_KNOWN = true;
+  if (j.tm === true) {
+    TM_ROLE = true;
+    var ct = cacheLoad('tm');
+    if (ct && !DATA.tm) { try { DATA.tm = index(ct); } catch(e) { cacheDrop('tm'); } }
+    if (S.T.src==='tm' || DATA.tm) load('tm');
+  } else {
+    TM_ROLE = false; DATA.tm = null; cacheDrop('tm');
+    if (S.T.src==='tm') { S.T.src = 'c'; S.T.t = ''; }
+  }
+  if (j.admin === true) { IS_ADMIN = true; }
+  renderTabs(); render();
 }).catch(function(){});
 })();
 </script>

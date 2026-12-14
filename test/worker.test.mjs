@@ -19,6 +19,10 @@ const FRESH_S = Number(/dataCacheSeconds:\s*(\d+)/.exec(SRC)[1]);   // /api/data
 const STALE_S = Number(/staleSeconds:\s*(\d+)/.exec(SRC)[1]);       // then: wait a little for a fresh one, else the older copy (0 = off)
 const CRON_WARM = /cronWarm:\s*true/.test(SRC);
 const PRESENCE = /presence:\s*true/.test(SRC);
+const TM_ROLE_ONLY = /tmRoleOnly:\s*true/.test(SRC);     // no Tier Maker passcode: members without a role get 403
+const ADMIN_SHEETS = /adminSheets:\s*true/.test(SRC);     // the Admin-only Sheets tab (/api/sheets)
+const WARM_DATA = /warmData:\s*true/.test(SRC);           // cron stores both sheets in KV
+const ADMIN_ID = (/adminRoleId:\s*'([^']*)'/.exec(SRC) || [])[1] || '';
 
 // ---- Workers runtime stubs -------------------------------------------------------
 globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
@@ -280,7 +284,7 @@ test('/api/data reports a key mismatch or a non-JSON reply as 502', async () => 
   assert.equal(h.status, 502);
 });
 
-test('Tier Maker requests are forwarded but never shared through the cache', { skip: !PASS_SRC }, async () => {
+test('Tier Maker requests are forwarded but never shared through the cache', { skip: !PASS_SRC || TM_ROLE_ONLY }, async () => {
   const c = await session({ roles: ['R1'] });
   scene = {};
   const n = () => calls.filter((x) => x.url.startsWith('https://gas.example')).length;
@@ -496,9 +500,9 @@ test('/api/access does not exist when tmRoles is off', { skip: TM_ROLES }, async
 
 test('Tier Maker by role: a member with an allowed role skips the passcode', { skip: !TM_ROLES }, async () => {
   const c = await session({ roles: ['TM2', 'other'] });
-  assert.deepEqual(await (await go('/api/access', { headers: { Cookie: c } })).json(), { tm: true });
+  assert.deepEqual(await (await go('/api/access', { headers: { Cookie: c } })).json(), ADMIN_SHEETS ? { tm: true, admin: false } : { tm: true });
   calls.length = 0;
-  await go('/api/data?src=tm', { headers: { Cookie: c } });
+  await go('/api/data?src=tm&force=1', { headers: { Cookie: c } });
   const q = gasCalls().pop();
   assert.equal(q.get('tmrole'), '1');
   assert.equal(q.get('tmkey'), null);
@@ -507,15 +511,16 @@ test('Tier Maker by role: a member with an allowed role skips the passcode', { s
 });
 
 test('Tier Maker by role: a wrong passcode sent by a role holder is dropped, not forwarded', { skip: !TM_ROLES }, async () => {
+  scene = {};
   const c = await session({ roles: ['TM1'] });
   calls.length = 0;
-  await go('/api/data?src=tm&tmkey=wrong', { headers: { Cookie: c } });
+  await go('/api/data?src=tm&tmkey=wrong&force=1', { headers: { Cookie: c } });
   const q = gasCalls().pop();
   assert.equal(q.get('tmrole'), '1');
   assert.equal(q.get('tmkey'), null);
 });
 
-test('Tier Maker by role: a member without the role cannot forge tmrole and still needs the passcode', { skip: !TM_ROLES }, async () => {
+test('Tier Maker by role: a member without the role cannot forge tmrole and still needs the passcode', { skip: !TM_ROLES || TM_ROLE_ONLY }, async () => {
   const c = await session({ roles: ['R1'] });
   assert.deepEqual(await (await go('/api/access', { headers: { Cookie: c } })).json(), { tm: false });
   calls.length = 0;
@@ -825,7 +830,7 @@ const presenceEnv = (count, fail) => {
 };
 async function cron(e) { const c = ctx(); await worker.scheduled({ cron: '* * * * *' }, e, c); await c.done(); }
 
-test('cron: off unless APP.cronWarm', { skip: CRON_WARM }, async () => {
+test('cron: off unless APP.cronWarm', { skip: CRON_WARM || WARM_DATA }, async () => {
   const before = gasRaw().length;
   await cron(presenceEnv(3).env);
   assert.equal(gasRaw().length, before);
@@ -863,4 +868,139 @@ test('presence: a plain count (the cron) adds nobody; a heartbeat adds the perso
   assert.equal(o.count, 1);
   o = await (await p.fetch(new Request('https://presence/count'))).json();
   assert.deepEqual([o.count, o.names], [1, ['Ann']]);
+});
+
+
+// ---- No passcode: Tier Maker for management roles only (Lineups) -------------------------------------
+const j = (o) => new RealResponse(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } });
+const dataBody = (src, season) => ({ v: 1, src, season, builtAt: Date.now(), tiers: [], players: [['A', 1, '', '', '']] });
+
+test('Tier Maker without a management role: 403, nothing is sent to Apps Script, a forged tmrole or passcode changes nothing', { skip: !TM_ROLE_ONLY }, async () => {
+  const c = await session({ roles: ['R1'] });
+  calls.length = 0;
+  for (const q of ['src=tm', 'src=tm&tmrole=1', 'src=tm&tmkey=pass', 'src=tm&tmrole=1&tmkey=pass&force=1']) {
+    const r = await go('/api/data?' + q, { headers: { Cookie: c } });
+    assert.equal(r.status, 403, q);
+    const o = await r.json();
+    assert.equal(o.error, 'forbidden');
+    assert.ok(!('players' in o));
+  }
+  assert.equal(gasCalls().length, 0);
+  assert.deepEqual(await (await go('/api/access', { headers: { Cookie: c } })).json(), ADMIN_SHEETS ? { tm: false, admin: false } : { tm: false });
+});
+
+test('Tier Maker for role holders is shared like Contracts, in its own copy; others never get it', { skip: !TM_ROLE_ONLY }, async () => {
+  const mgmt = await session({ roles: ['TM1'] });
+  const plain = await session({ roles: ['R1'] });
+  scene = { gas: (url) => j(dataBody(new URL(url).searchParams.get('src') === 'tm' ? 'tm' : 'c', 'S28')) };
+  const prime = await go('/api/data?src=tm&force=1', { headers: { Cookie: mgmt } });
+  assert.equal(prime.headers.get('X-Cache'), 'MISS');
+  calls.length = 0;
+  const again = await go('/api/data?src=tm', { headers: { Cookie: mgmt } });
+  assert.equal(again.headers.get('X-Cache'), 'HIT');
+  assert.equal((await again.json()).src, 'tm');
+  assert.equal(gasCalls().length, 0);
+  const contracts = await go('/api/data?force=1', { headers: { Cookie: mgmt } });
+  assert.equal((await contracts.json()).src, 'c');                         // the Contracts copy is separate
+  const other = await go('/api/data?src=tm', { headers: { Cookie: plain } });
+  assert.equal(other.status, 403);                                         // a cached copy is not a way around the role
+  assert.equal((await other.text()).includes('players'), false);
+  const asContracts = await go('/api/data?src=bogus', { headers: { Cookie: plain } });
+  assert.equal(asContracts.status, 200);
+  assert.notEqual((await asContracts.json()).src, 'tm');                   // unknown src = Contracts, never Tier Maker
+});
+
+// ---- Admin Sheets tab -------------------------------------------------------------------------
+test('/api/sheets: Admins only; the browser cannot choose the action; saving retires the old copies', { skip: !ADMIN_SHEETS }, async () => {
+  const mgmt = await session({ roles: ['TM1', 'TM2'] });                   // management, but not Admin
+  const admin = await session({ roles: [ADMIN_ID] }, { username: 'boss' });
+  const mg = await session({ roles: ['TM1'] });
+  calls.length = 0;
+  assert.equal((await go('/api/sheets', { headers: { Cookie: mgmt } })).status, 403);
+  assert.equal((await go('/api/sheets', { method: 'POST', headers: { Cookie: mgmt, Origin: ORIGIN }, body: '{"save":true,"contracts":"x"}' })).status, 403);
+  assert.equal(gasCalls().length + calls.filter((x) => x.url.startsWith('https://gas.example')).length, 0);
+
+  let season = 'S28';
+  const posts = [];
+  scene = {
+    gas: (url, init) => {
+      const q = new URL(url).searchParams;
+      if (init && init.method === 'POST') {
+        const b = JSON.parse(init.body); posts.push(b);
+        if (b.action === 'setsheets') season = 'S29';
+        return j({ ok: true, saved: b.action === 'setsheets', checked: {} });
+      }
+      if (q.get('action') === 'sheets') return j({ ok: true, contracts: { ok: true, name: 'S28 Contracts' }, tierMaker: { ok: true } });
+      return j(dataBody(q.get('src') === 'tm' ? 'tm' : 'c', season));
+    }
+  };
+  const got = await go('/api/sheets', { headers: { Cookie: admin } });
+  assert.equal(got.status, 200);
+  assert.equal((await got.json()).contracts.name, 'S28 Contracts');
+
+  const post = (body, origin = ORIGIN) => go('/api/sheets', { method: 'POST', headers: { Cookie: admin, Origin: origin }, body: JSON.stringify(body) });
+  assert.equal((await post({ save: true, contracts: 'x' }, 'https://evil.example')).status, 403);   // other site
+  assert.equal(posts.length, 0);
+  const chk = await post({ contracts: ' https://docs.google.com/spreadsheets/d/AAA/edit ', tierMaker: '', action: 'setsheets', by: 'spoof' });
+  assert.equal((await chk.json()).saved, false);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].action, 'checksheets');                            // no save flag: only a check, whatever the body says
+  assert.equal(posts[0].by, 'boss');
+  assert.equal(posts[0].contracts, 'https://docs.google.com/spreadsheets/d/AAA/edit');
+
+  const before = await (await go('/api/data?force=1', { headers: { Cookie: mg } })).json();
+  assert.equal(before.season, 'S28');
+  const saved = await post({ save: true, contracts: 'AAA' });
+  assert.equal((await saved.json()).saved, true);
+  assert.equal(posts[1].action, 'setsheets');
+  const after = await (await go('/api/data', { headers: { Cookie: mg } })).json();
+  assert.equal(after.season, 'S29');                                       // the new sheets show at once, not the old copy
+  const afterTm = await (await go('/api/data?src=tm', { headers: { Cookie: mg } })).json();
+  assert.equal(afterTm.season, 'S29');
+});
+
+test('/api/sheets does not exist when adminSheets is off', { skip: ADMIN_SHEETS }, async () => {
+  const c = await session({ roles: ['R2'] });
+  assert.equal((await go('/api/sheets', { headers: { Cookie: c } })).status, 404);
+});
+
+// ---- Cron: both sheets stored in KV; a copy in KV answers at once ------------------------------------
+test('cron (warmData): reads Contracts and Tier Maker and stores both in KV; failures never throw', { skip: !WARM_DATA }, async () => {
+  const store = new Map();
+  const kv = { get: async (k) => (store.has(k) ? JSON.parse(store.get(k)) : null), put: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); } };
+  scene = { gas: (url) => j(dataBody(new URL(url).searchParams.get('src') === 'tm' ? 'tm' : 'c', 'S28')) };
+  calls.length = 0;
+  await cron(Object.assign({}, env, { DATA_KV: kv }));
+  const qs = gasCalls();
+  assert.equal(qs.length, 2);
+  assert.equal(qs[0].get('src'), null);
+  assert.equal(qs[1].get('src'), 'tm');
+  assert.equal(qs[1].get('tmrole'), '1');
+  assert.equal(qs.every((q) => q.get('key') === 'gas-key' && q.get('action') === 'data'), true);
+  assert.deepEqual([...store.keys()].sort(), ['data:c', 'data:tm']);
+  assert.equal(JSON.parse(JSON.parse(store.get('data:tm')).body).src, 'tm');
+  scene = { gas: () => { throw new Error('network down'); } };
+  await cron(Object.assign({}, env, { DATA_KV: kv }));                    // no throw, old copies stay
+  scene = { gas: () => new RealResponse('<html>junk</html>', { status: 500 }) };
+  await cron(Object.assign({}, env, { DATA_KV: kv }));
+  assert.equal(store.size, 2);
+  await cron(env);                                                         // no KV bound: no throw
+});
+
+test('a copy in KV answers at once when this server has none that is fresh (and a newer KV copy beats an older memory copy)', { skip: !WARM_DATA }, async (t) => {
+  const mgmt = await session({ roles: ['TM1'] });
+  scene = { gas: (url) => j(dataBody(new URL(url).searchParams.get('src') === 'tm' ? 'tm' : 'c', 'S28')) };
+  await go('/api/data?src=tm&force=1', { headers: { Cookie: mgmt } });     // memory copy, made now
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.tick(300000);                                              // 5 minutes later: stale, but kept (15 min)
+  const kvCopy = JSON.stringify(dataBody('tm', 'FROM_KV'));
+  const kv = { get: async () => ({ body: kvCopy, at: Date.now() - 1000 }), put: async () => {}, delete: async () => {} };
+  const e2 = Object.assign({}, env, { DATA_KV: kv });
+  calls.length = 0;
+  const c = ctx();
+  const res = await worker.fetch(new Request(ORIGIN + '/api/data?src=tm', { headers: { Cookie: mgmt } }), e2, c);
+  await c.done();
+  assert.equal(res.headers.get('X-Cache'), 'HIT');
+  assert.equal((await res.json()).season, 'FROM_KV');
+  assert.equal(gasCalls().length, 0);                                      // nobody waited for Apps Script
 });

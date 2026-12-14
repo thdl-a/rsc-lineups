@@ -13,10 +13,15 @@
     "binding": "ASSETS",
     "run_worker_first": true
   },
+  // Every 5 minutes the Worker reads both sheets and stores them in KV, so visitors get a ready copy (see worker.js warmData).
+  "triggers": { "crons": ["*/5 * * * *"] },
+  // Shared copy of the sheet data. The Cache API does nothing on workers.dev, so KV is the shared store.
+  // No id yet: create it once with `npx wrangler kv namespace create DATA_KV` and paste the id here (or let wrangler provision it).
+  "kv_namespaces": [{ "binding": "DATA_KV" }],
   "vars": {
     "DISCORD_CLIENT_ID": "1575678666242007051",
     "GUILD_ID": "395806681994493964",
-    // Members with ANY of these Discord roles open the Tier Maker without the passcode: Admin, General Manager, Assistant GM.
+    // Members with ANY of these Discord roles can open the Tier Maker (nobody else can; there is no passcode): Admin, General Manager, Assistant GM.
     "TM_ROLE_IDS": "400096325678530580,400097901352714261,400098106307248129",
     // Draft Board Analyzer data endpoint: only its public ?action=season is called (header season label)
     "SEASON_URL": "https://script.google.com/macros/s/AKfycbz8Zcn3bIGnRuBvEA4HMwQZ9yhMGfrt48XIa_IlapHrd_8kTC5KL-AE8xLMZpHzSblf/exec",

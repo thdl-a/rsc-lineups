@@ -7,10 +7,12 @@
 //   /api/data        [login] GET Apps Script ?action=data&key=GAS_SECRET (shared copy, APP.dataCacheSeconds; see apiData)
 //   /api/post        [login] POST to Apps Script, adding the key, the Discord id, roles and username (only when APP.allowPost)
 //   /api/me          [login] who the person may post for (Apps Script action 'who'; only when APP.identity)
-//   /api/access      [login] {tm: true} when the member has a role in TM_ROLE_IDS (only when APP.tmRoles)
+//   /api/access      [login] {tm: true} when the member has a role in TM_ROLE_IDS (only when APP.tmRoles); admin: true for the Admin role (APP.adminSheets)
+//   /api/sheets      [Admin only] GET: which sheets the site reads. POST {contracts, tierMaker, save}: check, or check and save new ones (only when APP.adminSheets)
 //   everything else  [login] static assets (index.html etc.)
 //
 // Vars (wrangler.jsonc): DISCORD_CLIENT_ID, GUILD_ID, GAS_URL (MGMT_ROLE_IDS only when APP.requireRole)
+// KV (optional, wrangler.jsonc kv_namespaces): DATA_KV, the copy of the sheet data every visitor shares (see warmData)
 // Secrets (wrangler secret put): DISCORD_CLIENT_SECRET, SESSION_SECRET, GAS_SECRET, DEV_IDS (optional: developer Discord ids)
 //
 // The session is an HMAC-signed cookie (Discord id, username, expiry, and role ids when APP.identity). Nothing is stored
@@ -27,18 +29,22 @@ const APP = {
   requireRole: false,               // any member of the RSC server
   allowPost: false,                 // this app only reads
   identity: false,                  // no /api/me
-  tmRoles: true,                    // keep role ids in the session; members with a TM_ROLE_IDS role open the Tier Maker without the passcode
-  passParams: ['force', 'src', 'tmkey'], // src=tm&tmkey=<Tier Maker passcode> is checked by Apps Script
+  tmRoles: true,                    // keep role ids in the session; members with a TM_ROLE_IDS role open the Tier Maker
+  tmRoleOnly: true,                 // no passcode: src=tm answers 403 unless the member holds a TM_ROLE_IDS role
+  adminSheets: true,                // the Admin-only Sheets tab: /api/sheets changes which spreadsheets are read
+  passParams: ['force', 'src'],     // src=tm is allowed only for TM_ROLE_IDS members (checked here, then marked tmrole=1 for Apps Script)
   maintenance: false,               // no maintenance mode in this app
-  adminRoleId: '',
+  adminRoleId: '400096325678530580', // Discord role "Admin": the only people who may use the Sheets tab
   sessionDays: 3,                   // how long a sign-in lasts; roles are read again at the next sign-in
   who: 'Open to members of the RSC Discord server.',
   deniedNoServer: 'You are not in the RSC Discord server.',
   deniedNoRole: '',
   maxPostBytes: 10000,
-  dataCacheSeconds: 60,             // /api/data: the shared copy counts as fresh this long
-  staleSeconds: 0,                  // 0 = after that, always wait for a fresh copy (see the Trade Hub for the other way)
-  cronWarm: false                   // no cron in this app
+  dataCacheSeconds: 120,            // /api/data: the shared copy counts as fresh this long
+  staleSeconds: 900,                // after that, an older copy (up to 15 min) is answered at once while a fresh read runs behind
+  refreshWaitMs: 800,               // ...and a visitor waits at most this long for that fresh read (the page asks again a few seconds later)
+  warmData: true,                   // the cron (wrangler.jsonc "triggers", every 5 min) reads both sheets and stores them in KV
+  cronWarm: false                   // no "?action=warm" cron in this app
 };
 
 // ---- Constants -------------------------------------------------------------
@@ -53,7 +59,7 @@ const MAINT_FAIL_SECONDS = 60;   // a flag check that failed is not tried again 
 const SEASON_TIMEOUT_MS = 10000; // /api/season gives up after this (the page then uses its own season)
 const SEASON_CACHE_SECONDS = 300;
 const MAINT_CACHE_SECONDS = 10;                // how long the maintenance flag is remembered
-const CACHE_PATH = '/__cache/api-data';        // synthetic Cache API key; never served
+const CACHE_PATH = '/__cache/api-data';        // synthetic Cache API key (+ /c or /tm); never served
 const DISCORD_API = 'https://discord.com/api/v10';
 const DISCORD_AUTHORIZE = 'https://discord.com/oauth2/authorize';
 const SCOPES = 'identify guilds.members.read';
@@ -74,6 +80,7 @@ export default {
 // that copy through /api/data. Any failure just means this minute is skipped: the 5-minute Apps Script trigger and the
 // visitors' own reads still keep the site working. Returns a short status (for tests and `wrangler tail`).
 async function cronWarm(env) {
+  if (APP.warmData) return await warmData(env);
   if (!APP.cronWarm || !env.GAS_URL || !env.GAS_SECRET) return 'off';
   if (APP.presence && env.PRESENCE) {
     try {
@@ -108,7 +115,8 @@ async function route(request, env, ctx) {
     if (path.startsWith('/api/')) {
       if (!user) return json({ error: 'auth', message: 'Your sign-in has expired. Sign in again.' }, 401);
       if (path === '/api/data') return await apiData(request, env, url, ctx, user);
-      if (path === '/api/access' && APP.tmRoles) return json({ tm: tmAllowed(env, user) });
+      if (path === '/api/access' && APP.tmRoles) return json(APP.adminSheets ? { tm: tmAllowed(env, user), admin: isAdmin(user) } : { tm: tmAllowed(env, user) });
+      if (path === '/api/sheets' && APP.adminSheets) return await apiSheets(request, env, url, ctx, user);
       if (path === '/api/season' && env.SEASON_URL) return await apiSeason(env);
       if (path === '/api/post' && APP.allowPost) return await apiPost(request, env, url, user, ctx);
       if (path === '/api/me' && APP.identity) return await apiMe(request, env, user);
@@ -315,10 +323,12 @@ async function readSession(request, env) {
 }
 
 // ---- /api/data, /api/post ----------------------------------------------------
-let memCache = null; // {body, at}: per-isolate copy, in front of the Cache API
-let refreshing = 0;  // when this isolate's background refresh of /api/data started (0 = none running)
+const memCache = {};  // per-isolate copies in front of KV and the Cache API: {c|tm: {body, at}}
+const refreshing = {}; // when this isolate's background refresh of /api/data started, per copy (absent = none running)
 const dataFreshMs = () => (APP.dataCacheSeconds || 60) * 1000;
 const keepMs = () => Math.max(dataFreshMs(), (APP.staleSeconds || 0) * 1000);   // how long a copy is kept at all
+const refreshWaitMs = () => APP.refreshWaitMs || REFRESH_WAIT_MS;
+const DATA_KEYS = ['c', 'tm'];
 
 async function apiData(request, env, url, ctx, user) {
   if (request.method !== 'GET') return json({ error: 'method' }, 405);
@@ -328,47 +338,114 @@ async function apiData(request, env, url, ctx, user) {
     const v = url.searchParams.get(k);
     if (v !== null && v !== '') fwd.set(k, v);
   }
-  // Tier Maker: a member with a role in TM_ROLE_IDS skips the passcode. Only this Worker can set tmrole (it is not in
-  // passParams, so a browser cannot send it); Apps Script accepts it only together with the shared key.
+  if (fwd.get('src') && fwd.get('src') !== 'tm') fwd.delete('src');   // anything but the Tier Maker is the Contracts sheet
+  const tm = fwd.get('src') === 'tm';
+  // Tier Maker: only members with a role in TM_ROLE_IDS. Only this Worker can set tmrole (it is not in passParams, so a
+  // browser cannot send it); Apps Script accepts it only together with the shared key.
   fwd.delete('tmrole');
-  if (APP.tmRoles && fwd.get('src') === 'tm' && tmAllowed(env, user)) { fwd.delete('tmkey'); fwd.set('tmrole', '1'); }
+  if (tm && APP.tmRoles && tmAllowed(env, user)) { fwd.delete('tmkey'); fwd.set('tmrole', '1'); }
+  else if (tm && APP.tmRoleOnly) return json({ error: 'forbidden', message: 'The Tier Maker is for management only.' }, 403);
   const force = fwd.get('force') === '1';
-  const shared = [...fwd.keys()].every((k) => k === 'action' || k === 'force'); // same answer for everyone
+  // A shared copy is the same answer for everyone who may ask. The Tier Maker counts only for role holders, so a copy
+  // made for them is never handed to anyone else.
+  const shared = [...fwd.keys()].every((k) => k === 'action' || k === 'force' || k === 'src' || k === 'tmrole') && (!tm || fwd.get('tmrole') === '1');
+  const ck = tm ? 'tm' : 'c';
   fwd.set('key', env.GAS_SECRET);
   if (shared && !force) {
-    const hit = await cacheGet(url);
+    const hit = await cacheGet(env, url, ck);
     if (hit && Date.now() - hit.at < dataFreshMs()) return dataResponse(hit.body, 'HIT');
-    // An older copy (only with APP.staleSeconds): read a fresh one, but wait for it at most REFRESH_WAIT_MS; if
-    // Apps Script is slower, answer with the older copy (the page shows its time) and let the read finish behind.
-    // So nobody waits long on a slow Apps Script, and normally the answer is still fresh.
+    // An older copy (only with APP.staleSeconds): read a fresh one, but wait for it only briefly; if Apps Script is
+    // slower, answer with the older copy (the page shows its time and asks again) and let the read finish behind.
     if (hit) {
-      const fresh = await refreshBehind(env, url, fwd, ctx, REFRESH_WAIT_MS);
+      const fresh = await refreshBehind(env, url, fwd, ctx, refreshWaitMs(), ck);
       return fresh ? dataResponse(fresh, 'MISS') : dataResponse(hit.body, 'STALE');
     }
   }
   const started = Date.now();
   const r = await callGas(env, '?' + fwd, null, GAS_TIMEOUT_MS);
   if (r.fail) return json({ error: 'upstream', message: r.fail }, 502);
-  if (shared && r.good) ctx.waitUntil(cachePut(url, r.text, started));
+  if (shared && r.good) ctx.waitUntil(cachePut(env, url, r.text, started, ck));
   return dataResponse(r.text, 'MISS');
 }
 
 // Reads a fresh copy and stores it. Resolves with its text if it arrives within waitMs (else null; the read goes on
-// behind, up to BG_TIMEOUT_MS). One such read at a time per isolate: while one runs, others get null at once.
+// behind, up to BG_TIMEOUT_MS). One such read at a time per isolate and copy: while one runs, others get null at once.
 // A failed read keeps the older copy.
-async function refreshBehind(env, url, fwd, ctx, waitMs) {
+async function refreshBehind(env, url, fwd, ctx, waitMs, ck) {
   const now = Date.now();
-  if (refreshing && now - refreshing < BG_TIMEOUT_MS + 5000) return null;
-  refreshing = now;
+  if (refreshing[ck] && now - refreshing[ck] < BG_TIMEOUT_MS + 5000) return null;
+  refreshing[ck] = now;
   const read = callGas(env, '?' + fwd, null, BG_TIMEOUT_MS).catch(() => ({ fail: 'error' }));
-  ctx.waitUntil(read.then((r) => (r.good ? cachePut(url, r.text, now) : null))
+  ctx.waitUntil(read.then((r) => (r.good ? cachePut(env, url, r.text, now, ck) : null))
     .catch(() => { /* keep the older copy */ })
-    .finally(() => { if (refreshing === now) refreshing = 0; }));
+    .finally(() => { if (refreshing[ck] === now) delete refreshing[ck]; }));
   let timer;
   const late = new Promise((res) => { timer = setTimeout(() => res(null), waitMs); });
   const r = await Promise.race([read, late]);
   clearTimeout(timer);
   return r && r.good ? r.text : null;
+}
+
+// Cron (every 5 min): reads both sheets from Apps Script and stores them in KV, where every visitor, on any Cloudflare
+// server, finds them. So the first visitor after a quiet period gets a stored copy at once instead of waiting for a read.
+async function warmData(env) {
+  if (!env.GAS_URL || !env.GAS_SECRET) return 'off';
+  const out = [];
+  for (const ck of DATA_KEYS) {
+    const q = new URLSearchParams({ action: 'data', key: env.GAS_SECRET });
+    if (ck === 'tm') { q.set('src', 'tm'); q.set('tmrole', '1'); }
+    const started = Date.now();
+    const r = await callGas(env, '?' + q, null, BG_TIMEOUT_MS);
+    if (r.good) { await cachePut(env, null, r.text, started, ck, true); out.push(ck + ': ok'); }
+    else out.push(ck + ': ' + (r.fail || 'not stored'));
+  }
+  const msg = out.join(', ');
+  console.log('warm data: ' + msg);
+  return msg;
+}
+
+// Admin only: which sheets the site reads, and changing them. The sheets are checked first; a save that passes retires
+// every stored copy and starts reading the new sheets at once.
+async function apiSheets(request, env, url, ctx, user) {
+  if (!isAdmin(user)) return json({ error: 'forbidden', message: 'Only Admins can change the sheets.' }, 403);
+  if (!env.GAS_URL || !env.GAS_SECRET) return json({ error: 'server', message: 'The data endpoint is not set up (GAS_URL / GAS_SECRET).' }, 503);
+  if (request.method === 'GET') {
+    const r = await callGas(env, '?' + new URLSearchParams({ action: 'sheets', key: env.GAS_SECRET }), null, GAS_TIMEOUT_MS);
+    if (r.fail) return json({ error: 'upstream', message: r.fail }, 502);
+    return dataResponse(r.text, 'SHEETS');
+  }
+  if (request.method !== 'POST') return json({ error: 'method' }, 405);
+  if (request.headers.get('Origin') !== url.origin) return json({ error: 'forbidden', message: 'Blocked: request from another site.' }, 403);
+  const text = await request.text();
+  if (text.length > 2000) return json({ error: 'too_large', message: 'Request too large.' }, 413);
+  let body;
+  try { body = JSON.parse(text); } catch (e) { body = null; }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'bad_request', message: 'Bad request.' }, 400);
+  const field = (v) => (typeof v === 'string' ? v.trim().slice(0, 300) : '');
+  const save = body.save === true;
+  const r = await callGas(env, '?key=' + encodeURIComponent(env.GAS_SECRET), {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: save ? 'setsheets' : 'checksheets', contracts: field(body.contracts), tierMaker: field(body.tierMaker), by: user.u })
+  }, save ? 0 : GAS_TIMEOUT_MS);
+  if (r.fail) return json({ error: 'upstream', message: r.fail }, 502);
+  let o = null;
+  try { o = JSON.parse(r.text); } catch (e) { /* passed on as is */ }
+  if (o && o.saved === true) {
+    await purgeData(env, url);
+    ctx.waitUntil(warmData(env).catch(() => { /* the next visitor reads the new sheets instead */ }));
+  }
+  return dataResponse(r.text, 'SHEETS');
+}
+
+// Forget every stored copy of the sheet data (after the sheets were changed). Other servers' in-memory copies expire
+// within dataCacheSeconds, and a newer copy in KV always beats an older one.
+async function purgeData(env, url) {
+  for (const ck of DATA_KEYS) {
+    delete memCache[ck];
+    try { await caches.default.delete(new Request(url.origin + CACHE_PATH + '/' + ck)); } catch (e) { /* see cacheGet */ }
+    try { if (env.DATA_KV) await env.DATA_KV.delete('data:' + ck); } catch (e) { /* the copy simply expires */ }
+  }
 }
 
 // Season label from another app's public ?action=season (Lineups reads the Draft Board's).
@@ -408,7 +485,7 @@ async function apiPost(request, env, url, user, ctx) {
   });
   if (r.fail) return json({ postError: r.fail }, 502);
   // A Trade Board save returns the fresh board: share it. Admin replies (AGM list, backups ...) are not board data.
-  if (r.good && isBoardData(r.text)) ctx.waitUntil(cachePut(url, r.text));
+  if (r.good && isBoardData(r.text)) ctx.waitUntil(cachePut(env, url, r.text));
   return dataResponse(r.text, 'POST');
 }
 
@@ -473,32 +550,52 @@ async function callGas(env, query, init, timeoutMs) {
 }
 
 // The newest shared copy this isolate can see, {body, at}, or null (none, or older than keepMs()).
-// at = when the read of that copy started.
-async function cacheGet(url) {
+// at = when the read of that copy started. Looks in memory, then the Cache API (only works on custom domains), then KV.
+async function cacheGet(env, url, ck) {
+  ck = ck || 'c';
   const now = Date.now();
-  if (memCache && now - memCache.at < dataFreshMs()) return memCache;
-  let best = memCache;
+  const mem = memCache[ck];
+  if (mem && now - mem.at < dataFreshMs()) return mem;
+  let best = mem || null;
+  const take = (c) => { if (c && (!best || c.at > best.at)) { best = c; memCache[ck] = c; } };
   try {
-    const r = await caches.default.match(new Request(url.origin + CACHE_PATH));
-    if (r) {
-      const at = Number(r.headers.get('X-Stored-At')) || 0;
-      if (!best || at > best.at) { best = { body: await r.text(), at }; memCache = best; }
-    }
+    const r = await caches.default.match(new Request(url.origin + CACHE_PATH + '/' + ck));
+    if (r) take({ body: await r.text(), at: Number(r.headers.get('X-Stored-At')) || 0 });
   } catch (e) { /* Cache API unavailable: the in-memory copy still works */ }
+  if (!best || now - best.at >= dataFreshMs()) take(await kvGet(env, ck));
   return best && now - best.at < keepMs() ? best : null;
 }
 
 // at = when the read started (default: now). A read that started before the copy already here (e.g. one stored right
-// after a save) is older and is dropped.
-async function cachePut(url, body, at) {
+// after a save) is older and is dropped. toKv: also store it in KV (only the cron and a sheet change do; free KV allows
+// 1,000 writes a day).
+async function cachePut(env, url, body, at, ck, toKv) {
+  ck = ck || 'c';
   at = at || Date.now();
-  if (memCache && memCache.at > at) return;
-  memCache = { body, at };
+  const mem = memCache[ck];
+  if (!(mem && mem.at > at)) {
+    memCache[ck] = { body, at };
+    if (url) {
+      try {
+        await caches.default.put(new Request(url.origin + CACHE_PATH + '/' + ck), new Response(body, {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=' + Math.ceil(keepMs() / 1000), 'X-Stored-At': String(at) }
+        }));
+      } catch (e) { /* see cacheGet */ }
+    }
+  }
+  if (toKv) await kvPut(env, ck, body, at);
+}
+
+async function kvGet(env, ck) {
+  if (!env || !env.DATA_KV) return null;
   try {
-    await caches.default.put(new Request(url.origin + CACHE_PATH), new Response(body, {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=' + Math.ceil(keepMs() / 1000), 'X-Stored-At': String(at) }
-    }));
-  } catch (e) { /* see cacheGet */ }
+    const v = await env.DATA_KV.get('data:' + ck, { type: 'json', cacheTtl: 60 });
+    return v && typeof v.body === 'string' && Number(v.at) > 0 ? { body: v.body, at: Number(v.at) } : null;
+  } catch (e) { return null; }
+}
+async function kvPut(env, ck, body, at) {
+  if (!env || !env.DATA_KV) return;
+  try { await env.DATA_KV.put('data:' + ck, JSON.stringify({ body, at }), { expirationTtl: 86400 }); } catch (e) { /* the next run tries again */ }
 }
 
 function dataResponse(body, cacheState) {

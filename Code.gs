@@ -6,8 +6,11 @@
  * sign-in and serves the page. All lineup and tryout logic runs in the browser.
  *
  * URLs (append to the /exec URL; every call needs key=GAS_SECRET):
- *   ?action=data&key=GAS_SECRET                        Contracts data
- *   ?action=data&key=GAS_SECRET&src=tm&tmkey=PASSCODE  Tier Maker data (passcode required)
+ *   ?action=data&key=GAS_SECRET                     Contracts data
+ *   ?action=data&key=GAS_SECRET&src=tm&tmrole=1     Tier Maker data (only the Worker sets tmrole, after checking
+ *                                                   the member's Discord role; there is no passcode any more)
+ *   ?action=sheets&key=GAS_SECRET                   which sheets are in use (Admin tab, via the Worker)
+ *   POST ?key=GAS_SECRET  {action:'checksheets'|'setsheets', contracts, tierMaker, by}   check / change the sheets
  *   add &force=1 to skip the 60 s cache (Refresh button)
  *   without the right key: {error:'unauthorized'}
  *
@@ -15,8 +18,9 @@
  *         Execute as: Me    Who has access: Anyone
  * Script properties (Project Settings > Script properties; never in this file):
  *   GAS_SECRET    = same value as the Worker's GAS_SECRET secret
- *   TM_KEY        = the Tier Maker passcode
- *   CONTRACTS_ID, TIER_MAKER_ID = the two sheet IDs (change them each season)
+ *   CONTRACTS_ID, TIER_MAKER_ID = the two sheet IDs (the Admin "Sheets" tab on the site changes them each season)
+ *   DATA_VER, SHEETS_BY, SHEETS_AT = written by the Sheets tab (cache version, who changed the sheets, when)
+ *   TM_KEY (old passcode) is no longer used: delete it.
  */
 
 // ---- Settings -------------------------------------------------------------
@@ -60,7 +64,6 @@ const FRESH_SECONDS  = 60;     // visitors share one read of the sheet for this 
 const BACKUP_SECONDS = 21000;  // ~6 h: last good copy, served if a read fails
 const MIN_FORCE_AGE  = 15;     // Refresh cannot re-read more often than this (seconds)
 const CHUNK_SIZE     = 30000;  // cache values are limited to 100 KB each
-const MAX_BAD_KEYS   = 20;     // wrong passcodes allowed per 10 minutes before a 10 minute lockout
 
 // ---- Web app entry --------------------------------------------------------
 
@@ -69,9 +72,30 @@ function doGet(e) {
   let out;
   try {
     if (!authorized_(p.key)) out = JSON.stringify({ error: 'unauthorized' });
+    else if (p.action === 'sheets') out = JSON.stringify(currentSheets_());
     else if (p.action !== 'data') out = JSON.stringify({ ok: true, msg: 'RSC Lineups & Tryouts data endpoint' });
-    else if (p.src === 'tm') out = tierMakerGate_(p.tmkey, p.force === '1', p.tmrole === '1');
+    else if (p.src === 'tm') out = tierMakerGate_(p.force === '1', p.tmrole === '1');
     else out = getData_('c', p.force === '1');
+  } catch (err) {
+    out = JSON.stringify({ error: 'server', message: String(err && err.message || err) });
+  }
+  return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Changing the sheets (Admin tab). The Worker has already checked that the member holds the Admin role; this code
+// only runs after the shared key (GAS_SECRET) has been checked, like everything else here.
+function doPost(e) {
+  const p = (e && e.parameter) || {};
+  let out;
+  try {
+    if (!authorized_(p.key)) out = JSON.stringify({ error: 'unauthorized' });
+    else {
+      let body = {};
+      try { body = JSON.parse((e.postData && e.postData.contents) || '{}') || {}; } catch (x) { body = {}; }
+      if (body.action === 'checksheets') out = JSON.stringify(changeSheets_(body, false));
+      else if (body.action === 'setsheets') out = JSON.stringify(changeSheets_(body, true));
+      else out = JSON.stringify({ error: 'bad_request', message: 'Unknown action.' });
+    }
   } catch (err) {
     out = JSON.stringify({ error: 'server', message: String(err && err.message || err) });
   }
@@ -84,21 +108,11 @@ function authorized_(key) {
   return !!want && !!key && sameText_(String(key), want);
 }
 
-// Tier Maker is only returned with the right passcode (Script property TM_KEY), or when the Worker says the
-// member holds an allowed Discord role (tmrole=1). The Worker alone can set that: this code only runs after the
-// shared key (GAS_SECRET) has been checked, and the Worker drops any tmrole the browser sends.
-function tierMakerGate_(key, force, byRole) {
-  if (byRole) return getData_('tm', force);
-  const want = PropertiesService.getScriptProperties().getProperty('TM_KEY');
-  if (!want) return JSON.stringify({ error: 'no_key_set' });
-  const cache = CacheService.getScriptCache();
-  const fails = Number(cache.get('tm_fail') || 0);
-  if (fails >= MAX_BAD_KEYS) return JSON.stringify({ error: 'locked' });
-  if (!key || !sameText_(String(key), want)) {
-    cache.put('tm_fail', String(fails + 1), 600);
-    Utilities.sleep(1000);
-    return JSON.stringify({ error: 'bad_key' });
-  }
+// Tier Maker data is returned only when the Worker says the member holds a management Discord role (tmrole=1).
+// Only the Worker can set that: this code runs after the shared key (GAS_SECRET) has been checked, and the Worker
+// drops any tmrole the browser sends. There is no passcode.
+function tierMakerGate_(force, byRole) {
+  if (!byRole) return JSON.stringify({ error: 'forbidden', message: 'The Tier Maker is for management only.' });
   return getData_('tm', force);
 }
 
@@ -112,7 +126,7 @@ function sameText_(a, b) {
 // Cached read. src = 'c' (Contracts) or 'tm' (Tier Maker). Returns a JSON string.
 function getData_(src, force) {
   const cache = CacheService.getScriptCache();
-  const key = 'lt1_' + src;
+  const key = cacheKey_(src);
   const now = Date.now();
   const usable = function (json) {
     if (!json) return false;
@@ -146,10 +160,16 @@ function getData_(src, force) {
   }
 }
 
+// Cache keys carry a version that the Sheets tab bumps, so new sheets never show the old sheets' cached copy.
+function cacheKey_(src) {
+  const v = PropertiesService.getScriptProperties().getProperty('DATA_VER') || '0';
+  return 'lt1_' + v + '_' + src;
+}
+
 // ---- Read the sheets ------------------------------------------------------
 
-function buildContracts_() {
-  const ss = SpreadsheetApp.openById(sheetId_('CONTRACTS_ID'));
+function buildContracts_(id) {
+  const ss = SpreadsheetApp.openById(id || sheetId_('CONTRACTS_ID'));
 
   // Players: [name, base MMR, status, team, tier]  (tier = column J; Tier Maker has no tier column)
   const pSh = tab_(ss, C_PLAYERS);
@@ -176,8 +196,8 @@ function buildContracts_() {
   return finish_('c', players, tiers, season_(ss));
 }
 
-function buildTierMaker_() {
-  const ss = SpreadsheetApp.openById(sheetId_('TIER_MAKER_ID'));
+function buildTierMaker_(id) {
+  const ss = SpreadsheetApp.openById(id || sheetId_('TIER_MAKER_ID'));
   const sh = tab_(ss, TM_TAB);
   const last = Math.max(sh.getLastRow(), 2);
   const raw = sh.getRange(2, 2, last - 1, 6).getValues();   // B:G
@@ -263,6 +283,87 @@ function num_(v) {
   return isNaN(n) ? '' : n;
 }
 
+// ---- Sheets tab (Admin): which spreadsheets the site reads -----------------
+
+// A sheet link or a bare ID -> the ID, or '' when it is neither.
+function parseSheetId_(input) {
+  const t = String(input == null ? '' : input).trim();
+  if (!t) return '';
+  const m = /\/d\/([A-Za-z0-9_-]{20,120})/.exec(t);
+  if (m) return m[1];
+  return /^[A-Za-z0-9_-]{20,120}$/.test(t) ? t : '';
+}
+
+// Opens one sheet the way the site will read it and says what it found. Never throws.
+function inspectSheet_(kind, id) {
+  try {
+    const d = kind === 'tm' ? buildTierMaker_(id) : buildContracts_(id);
+    const ss = SpreadsheetApp.openById(id);
+    return { ok: true, id: id, name: ss.getName(), season: d.season, players: d.players.length, tiers: d.tiers.length,
+      url: 'https://docs.google.com/spreadsheets/d/' + id + '/edit' };
+  } catch (err) {
+    const m = String(err && err.message || err);
+    let why = m;
+    if (/not found|no item with the given id|unable to open/i.test(m) && !/^Tab /.test(m)) {
+      why = 'Cannot open this sheet. Check the link, and share the sheet with the account that owns this script.';
+    } else if (/^Tab /.test(m)) {
+      why = m + ' (is this the right kind of sheet?)';
+    }
+    return { ok: false, id: id, error: why };
+  }
+}
+
+// What the site reads now (for the Sheets tab).
+function currentSheets_() {
+  const props = PropertiesService.getScriptProperties();
+  const cur = function (kind, prop) {
+    const id = (props.getProperty(prop) || '').trim();
+    if (!id) return { ok: false, id: '', error: 'Not set' };
+    return inspectSheet_(kind, id);
+  };
+  return { ok: true, contracts: cur('c', 'CONTRACTS_ID'), tierMaker: cur('tm', 'TIER_MAKER_ID'),
+    by: props.getProperty('SHEETS_BY') || '', at: Number(props.getProperty('SHEETS_AT')) || 0 };
+}
+
+// Checks (save = false) or checks and saves (save = true) new sheets. A blank field keeps the sheet in use.
+// Nothing is saved unless every sheet given reads fine. Saving bumps DATA_VER, which retires the cached copies.
+function changeSheets_(body, save) {
+  const want = [['contracts', 'c', 'CONTRACTS_ID', 'Contracts'], ['tierMaker', 'tm', 'TIER_MAKER_ID', 'Tier Maker']];
+  const out = { ok: true, saved: false, checked: {} };
+  const picked = [];
+  let any = false;
+  want.forEach(function (w) {
+    const raw = String(body[w[0]] == null ? '' : body[w[0]]).trim();
+    if (!raw) return;
+    any = true;
+    const id = parseSheetId_(raw);
+    if (!id) { out.checked[w[0]] = { ok: false, error: 'That is not a Google Sheets link or ID.' }; return; }
+    const info = inspectSheet_(w[1], id);
+    out.checked[w[0]] = info;
+    if (info.ok) picked.push([w[2], id]);
+  });
+  if (!any) return { error: 'empty', message: 'Paste at least one sheet link.' };
+  const bad = Object.keys(out.checked).filter(function (k) { return !out.checked[k].ok; });
+  if (bad.length) { out.ok = false; out.error = 'check_failed'; out.message = 'Nothing was changed. Fix the sheet(s) below and try again.'; return out; }
+  if (!save) return out;
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const set = {};
+    picked.forEach(function (p) { set[p[0]] = p[1]; });
+    set.DATA_VER = String(Date.now());
+    set.SHEETS_BY = String(body.by || '').slice(0, 80);
+    set.SHEETS_AT = String(Date.now());
+    props.setProperties(set);
+  } finally {
+    lock.releaseLock();
+  }
+  out.saved = true;
+  return out;
+}
+
 // ---- Cache helpers (chunked; pointer written last) -------------------------
 
 function readCache_(cache, key) {
@@ -307,6 +408,5 @@ function testRead() {
       Logger.log('%s FAILED: %s', x[0], err.message);
     }
   });
-  Logger.log('Passcode set: %s', PropertiesService.getScriptProperties().getProperty('TM_KEY') ? 'yes' : 'NO (add TM_KEY in Script properties)');
   Logger.log('Worker key set: %s', PropertiesService.getScriptProperties().getProperty('GAS_SECRET') ? 'yes' : 'NO (add GAS_SECRET in Script properties)');
 }

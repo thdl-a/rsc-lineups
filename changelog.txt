@@ -2,6 +2,17 @@ RSC LINEUPS & TRYOUTS - CHANGE LOG
 What changed, in plain language. Newest first.
 
 ======================================================================
+v2.6  SHEETS TAB, NO PASSCODE, FASTER LOADING  (12/14/2026)
+======================================================================
+- New Sheets tab (Admins only): paste the new Contracts and Tier Maker sheet links, click Check to see what
+  the site would read (name, season, players, tiers), then Save and switch. No more editing the backend
+  spreadsheet settings by hand each season.
+- The Tier Maker passcode is gone. The Tier Maker opens only for Admins, General Managers and Assistant GMs;
+  everyone else no longer sees it, and the server refuses to send it to them.
+- Faster: the last data you saw appears instantly while a fresh copy loads, and the site keeps both sheets
+  ready so the first visit after a quiet spell is no longer slow.
+
+======================================================================
 v2.5.2  STEADIER WHEN GOOGLE IS SLOW  (11/28/2026)
 ======================================================================
 - If Google is slow to answer, the site no longer keeps loading forever: after 40 seconds it says so, and

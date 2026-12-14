@@ -4,18 +4,20 @@ Both apps need only settings changes each season: no code change, no deploy, not
 
 ## Lineups & Tryouts (about 2 minutes)
 
-1. Open the **Lineups** Apps Script project > gear icon (**Project Settings**) > **Script Properties** > **Edit script properties**.
-2. Change these two to the new season's sheet IDs (the part of the sheet link between `/d/` and `/edit`):
-   - `CONTRACTS_ID`
-   - `TIER_MAKER_ID`
-3. Click **Save script properties**.
-4. Optional check: run `testRead` in the editor. It should list 10 tiers for each sheet and end with `Passcode set: yes` and `Worker key set: yes`.
+An **Admin** does this on the site (no Google screens needed):
+
+1. Open https://lineups.rscna.workers.dev and click the **Sheets** tab (only Admins see it).
+2. Paste the new Contracts and Tier Maker sheet links. Leave a box empty to keep that sheet.
+3. Click **Check**. It opens each sheet the way the site reads it and shows the name, season, player count and tier count. Nothing changes yet.
+4. Click **Save and switch**. Everyone sees the new sheets within about 2 minutes (the Admin sees them at once).
+
+Fallback (if the site is down): Apps Script > **Project Settings** > **Script Properties**: change `CONTRACTS_ID` and `TIER_MAKER_ID` (the part of the link between `/d/` and `/edit`) **and** set `DATA_VER` to any new value (for example today's date), then run `testRead`. `DATA_VER` retires the old cached copy.
 
 Notes
 - The season label in the header comes from the new Contracts sheet's title (e.g. "S28 RSC 3s Contracts"), so rename the sheet if its title has no season. Only then does it fall back to the Draft Board's label (see below).
-- The Google account that owns the script must be able to open the new sheets.
+- The Google account that owns the script must be able to open the new sheets (the **Check** button tells you if it cannot).
 - No redeploy. Data shows up within about 2 minutes (**Refresh** forces it).
-- Change `TM_KEY` (same Script Properties screen) only if you want a new Tier Maker passcode.
+- There is no Tier Maker passcode any more: it opens only for the roles in `TM_ROLE_IDS` (Admin, General Manager, Assistant GM). You can delete the old `TM_KEY` script property.
 - If a new season renames tabs or moves columns (`Contracts`, `Tiers`, `Count/Keeper`, `GM Tier List`), that is a code change: update the constants at the top of `Code.gs` and deploy it (Claude does this with `clasp`; by hand it is paste into Apps Script, then **Deploy > Manage deployments > Edit > New version**).
 
 ## Draft Board Analyzer (about 2 minutes, all in the sheet)
@@ -47,9 +49,10 @@ When the API pushes renamed franchises (the Franchises tab of the contracts shee
 
 | Symptom | Likely cause |
 |---|---|
-| "Script Property CONTRACTS_ID / TIER_MAKER_ID / SHEET_ID is not set" | The property is missing or misspelled in Script Properties. |
+| "Script Property CONTRACTS_ID / TIER_MAKER_ID / SHEET_ID is not set" | The property is missing or misspelled in Script Properties (for Lineups, use the **Sheets** tab). |
 | Lineups header shows the old season | The Contracts sheet's title (`CONTRACTS_ID`) still says the old season: rename it or point `CONTRACTS_ID` at the new sheet. |
 | Trade Hub header shows the old season | `Import!B1` still points at the old file, or fill `Import!B3`. |
 | DBA data empty or `#REF!` | Click **Allow access** on Picks Data, Tier Settings and Teams Data. |
-| Tier Maker "Wrong passcode" | `TM_KEY` in the Lineups Script Properties was changed. |
+| Tier Maker "for management only" | The member has no role in `TM_ROLE_IDS`, or got the role after signing in (roles are read at sign-in, every 3 days: sign out and in). |
+| Sheets tab says "Cannot open this sheet" | Share the sheet with the Google account that owns the Lineups Apps Script. |
 | Site shows "Apps Script rejected the Worker key" | `GAS_SECRET` differs between the Worker and the Script Properties. |
