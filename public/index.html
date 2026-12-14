@@ -186,7 +186,7 @@ header .menu .startover{margin-top:2px}
 </head>
 <body>
 <header>
-  <h1><a id="home" href="./"><img class="brand-logo" src="rsc-logo.png" alt="">RSC Lineups & Tryouts</a><span id="season"></span></h1>
+  <h1><a id="home" href="./" title="Start over (you can undo it)"><img class="brand-logo" src="rsc-logo.png" alt="">RSC Lineups & Tryouts</a><span id="season"></span></h1>
   <div class="meta">
     <button id="statusPill" class="pill warn" title="Data checks">Loading…</button>
     <span id="updated"></span>
@@ -371,7 +371,7 @@ function toast(msg){ var t=document.createElement('div'); t.className='toast'; t
 // Ctrl+Z (or Cmd+Z) also undoes it, when the cursor is not in a text field.
 var undoToast = null, undoRun = null;
 function undoable(msg, change, focusBack){
-  var before = JSON.stringify({L:S.L, T:S.T});
+  var before = JSON.stringify({L:S.L, T:S.T, tab:S.tab});
   change(); render();
   var after = JSON.stringify({L:S.L, T:S.T});
   if (undoToast) undoToast.remove();
@@ -382,12 +382,20 @@ function undoable(msg, change, focusBack){
   var gone = function(){ t.remove(); if (undoToast===t) { undoToast = null; undoRun = null; } };
   var run = undoRun = function(){
     if (JSON.stringify({L:S.L, T:S.T}) !== after) { gone(); toast('Undo is no longer available: the setup has changed since.'); return; }
-    var o = JSON.parse(before); S.L = o.L; S.T = o.T; gone(); render();
+    var o = JSON.parse(before); S.L = o.L; S.T = o.T; if (o.tab!==S.tab) { S.tab = o.tab; renderTabs(); } gone(); render();
     var f = focusBack && document.querySelector(focusBack); if (f) f.focus();
   };
   b.addEventListener('click', run);
   t.appendChild(label); t.appendChild(b);
   setTimeout(gone, 12000);
+}
+// Start over: players and results on both tabs, back to the Lineups tab and a clean address. Undo brings it all back.
+function startOver(focusBack){
+  undoable('Started over.', function(){
+    S.L = {t:'', p:blanks(), m:true, lo:S.L.lo, pl:[]};
+    S.T = {t:'', src:'c', sch:'7', p:blanks(), m:true, lo:S.T.lo, w:{}};
+    S.tab = 'L'; renderTabs();
+  }, focusBack);
 }
 function copyText(txt){
   var done=function(){ toast('Copied'); };
@@ -1002,6 +1010,10 @@ document.addEventListener('click', function(e){
   lastActivity = Date.now();
   var tgt = e.target;   // clicking a slot that already has the cursor (e.g. after a pick) opens its list
   if (tgt && tgt.dataset && tgt.dataset.slot && sug.input!==tgt) sugFocusShow(tgt);
+  var home = e.target.closest && e.target.closest('#home');
+  if (home && e.button===0 && !(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)) {   // the logo starts over, as it always did; now with an Undo
+    e.preventDefault(); startOver('#home'); return;
+  }
   var el = e.target.closest('button'); if (!el) return;
   if (el.dataset.tab) { S.tab = el.dataset.tab; renderTabs(); render(); if (S.tab==='S' && !SH.info && !SH.loading) shLoad(); return; }
   if (el.dataset.themeSet) { THEME = el.dataset.themeSet; try { localStorage.setItem('rsclt_theme', THEME); } catch(x) {} applyTheme(); return; }
@@ -1022,10 +1034,7 @@ document.addEventListener('click', function(e){
   else if (a==='startOver') {
     var pop = $('acctMenu'), ab = $('acctBtn');
     if (pop && !pop.hidden && ab) { ab.click(); ab.focus(); }   // close the menu through its own toggle so its open/closed state stays in step
-    undoable('Started over.', function(){
-      S.L = {t:'', p:blanks(), m:true, lo:S.L.lo, pl:[]};
-      S.T = {t:'', src:'c', sch:'7', p:blanks(), m:true, lo:S.T.lo, w:{}};
-    }, '#acctBtn');
+    startOver('#acctBtn');
   }
   else if (a==='Tcopy') copyT();
   else if (a==='shCheck') shSend(false);
