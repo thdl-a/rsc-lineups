@@ -135,6 +135,10 @@ test('demo and logo are public', async () => {
   assert.match(await (await go('/demo/')).text(), /<html>/);
   assert.equal(await (await go('/demo/demo-data.json')).text(), 'asset /demo-data.json');
   assert.equal(await (await go('/rsc-logo.png')).text(), 'png');
+  // the sign-in page uses the Inter font before anyone is signed in; any other file under /fonts/ stays behind the sign-in
+  assert.equal(await (await go('/fonts/inter-latin.woff2')).text(), 'asset /fonts/inter-latin.woff2');
+  assert.equal(await (await go('/fonts/inter-latin-ext.woff2')).text(), 'asset /fonts/inter-latin-ext.woff2');
+  assert.notEqual(await (await go('/fonts/other.woff2')).text(), 'asset /fonts/other.woff2');
 });
 
 test('/auth/login redirects to Discord with state cookie', async () => {

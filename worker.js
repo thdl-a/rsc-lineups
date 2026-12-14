@@ -103,7 +103,7 @@ async function route(request, env, ctx) {
   try {
     if (path === '/demo') return Response.redirect(url.origin + '/demo/' + url.search, 302);
     if (path.startsWith('/demo/')) return demoAsset(request, env, url);
-    if (path === '/rsc-logo.png' || path === '/favicon.ico') return env.ASSETS.fetch(request); // used by the sign-in page
+    if (path === '/rsc-logo.png' || path === '/favicon.ico' || path === '/fonts/inter-latin.woff2' || path === '/fonts/inter-latin-ext.woff2') return env.ASSETS.fetch(request); // used by the sign-in page
     if (path === '/auth/login') return login(env, url);
     if (path === '/auth/callback') return await callback(request, env, url, ctx);
     if (path === '/auth/logout') return logout(url);
@@ -635,20 +635,22 @@ function stripConditional(request) {
   return new Request(request, { headers: h });
 }
 
-// ---- Sign-in / denied pages (RSC dark style) ----------------------------------------
+// ---- Sign-in / denied pages (same charcoal + amber + Inter family as the app; see DESIGN.md) ----
 function shell(title, inner) {
   return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="robots" content="noindex"><title>' + esc(title + ' · ' + APP.title) + '</title><style>' +
+    '@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/inter-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}' +
+    '@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/inter-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}' +
     ':root{color-scheme:dark}*{box-sizing:border-box}' +
-    'body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px 16px;background:#111113;color:#ececea;font:15px/1.5 Roboto,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}' +
-    '.card{width:100%;max-width:420px;background:#1b1b1e;border:1px solid #2e2e33;border-radius:12px;padding:28px 24px;text-align:center}' +
+    'body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px 16px;background:#1a1d23;color:#e8eaed;font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}' +
+    '.card{width:100%;max-width:420px;background:#22262e;border:1px solid #363c47;border-radius:14px;padding:28px 24px;text-align:center}' +
     '.logo{height:72px;width:auto;margin:0 auto 10px;display:block}' +
-    'h1{font-size:19px;margin:0 0 4px;color:#ffd34d;letter-spacing:.3px}h2{font-size:15px;margin:0 0 14px;color:#a09f99;font-weight:500}' +
-    'p{margin:0 0 14px;color:#d8d7d1}.msg{background:#4a2523;color:#ff9d96;border-radius:6px;padding:8px 12px;font-size:13.5px}' +
-    '.btn{display:inline-block;background:#5865F2;color:#fff;text-decoration:none;font-weight:600;border-radius:8px;padding:10px 20px;margin:4px 0 14px}' +
-    '.btn:hover{background:#4752c4}.btn:focus-visible,a:focus-visible{outline:2px solid #ffd34d;outline-offset:2px}' +
-    'a{color:#ffd34d}.small{font-size:12.5px;color:#a09f99}footer{font-size:12.5px;color:#a09f99;text-align:center}footer b{color:#ececea}' +
-    '</style></head><body><main class="card"><img class="logo" src="/rsc-logo.png" alt="RSC"><h1>' + esc(APP.title) + '</h1>' + inner +
+    'h1{font-size:19px;font-weight:700;margin:0 0 4px;color:#e8eaed;letter-spacing:-.01em}h2{font-size:15px;margin:0 0 14px;color:#9aa0a9;font-weight:500}' +
+    'p{margin:0 0 14px;color:#c3c8d0}.msg{background:#40232a;color:#ff948c;border-radius:10px;padding:8px 12px;font-size:13.5px}' +
+    '.btn{display:inline-block;background:linear-gradient(135deg,#f5c34a 0%,#e8a623 55%,#c48b1a 100%);color:#1a1d23;text-decoration:none;font-weight:700;border-radius:10px;padding:10px 20px;margin:4px 0 14px;box-shadow:0 2px 8px rgba(0,0,0,.3)}' +
+    '.btn:hover{filter:brightness(1.07)}.btn:focus-visible,a:focus-visible{outline:2px solid #e8a623;outline-offset:2px}' +
+    'a{color:#e8a623}.btn,.btn:hover{color:#1a1d23}.small{font-size:12.5px;color:#9aa0a9}footer{font-size:12.5px;color:#9aa0a9;text-align:center}footer b{color:#e8eaed}' +
+    '</style></head><body><main class="card"><img class="logo" src="/rsc-logo.png" alt=""><h1>' + esc(APP.title) + '</h1>' + inner +
     '</main><footer>Found a bug? DM <b>w.ntr</b> on Discord</footer></body></html>';
 }
 function signInButton(next, label) {
