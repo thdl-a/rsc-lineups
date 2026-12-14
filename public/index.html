@@ -4,68 +4,91 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RSC Lineups & Tryouts</title>
-<script>try{var _t=localStorage.getItem("rsclt_theme");var _d=_t==="dark"||(_t!=="light"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",_d?"dark":"light");}catch(e){}</script>
+<script>try{var _t=localStorage.getItem("rsclt_theme");var _d=!_t||_t==="dark"||(_t!=="light"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",_d?"dark":"light");}catch(e){}</script>
 <style>
+/* Inter, served from this site (the security policy only allows same-site fonts). One variable file per subset covers every weight. */
+@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/inter-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/inter-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+/* Same family as rscna.com: charcoal ground, amber accent, Inter. Dark is the default; Light is the same system on light grounds. */
 :root{
   color-scheme:light;
-  --bg:#f4f4f1; --panel:#ffffff; --ink:#1c1c1a; --muted:#64635d; --line:#e1e0da;
-  --head:#17171a; --headInk:#ffd34d; --accent:#ffd34d; --onAccent:#1c1c1a;
-  --input:#fffdf6; --inputLine:#d9d3bb; --thead:#efeee7; --theadInk:#45443e; --hover:#f5f3ea;
-  --ok:#1b7a37; --okBg:#e3f3e8; --bad:#b3261e; --badBg:#fbe7e5; --warn:#975100; --warnBg:#fdf0d9;
-  --blue:#1d5fd0; --blueBg:#e6eefc; --orange:#b85200; --orangeBg:#fdeedd;
-  --blueSolid:#1a73e8; --orangeSolid:#d9650a; --onSolid:#ffffff;
-  --done:#eceae4; --doneInk:#98968e; --shadow:0 6px 20px rgba(0,0,0,.18);
+  --bg:#f1f2f4; --panel:#ffffff; --panel2:#f6f7f9; --ink:#1a1d23; --muted:#5a606b; --line:#dde0e5;
+  --head:rgba(26,29,35,.94); --headInk:#e8eaed; --headLine:#363c47;
+  --accent:#e8a623; --onAccent:#1a1d23; --ring:#9a5b00;
+  --input:#ffffff; --inputLine:#8a919c; --thead:#f3f4f6; --theadInk:#454b55; --hover:#f1f3f6;
+  --ok:#16703a; --okBg:#e1f3e8; --bad:#b3261e; --badBg:#fbe7e5; --warn:#8a4b00; --warnBg:#fbeed2;
+  --blue:#1d5fd0; --blueBg:#e6eefc; --orange:#a84a00; --orangeBg:#fdeedd;
+  --blueSolid:#1a63d6; --orangeSolid:#b45309; --onSolid:#ffffff;
+  --done:#eceef1; --doneInk:#626976; --shadow:0 6px 20px rgba(26,29,35,.16);
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#111113; --panel:#1b1b1e; --ink:#ececea; --muted:#a09f99; --line:#2e2e33;
-  --head:#0a0a0b; --headInk:#ffd34d; --accent:#ffd34d; --onAccent:#1c1c1a;
-  --input:#26262a; --inputLine:#3b3b41; --thead:#27272b; --theadInk:#d8d7d1; --hover:#2a2a2f;
-  --ok:#7fd69b; --okBg:#183a28; --bad:#ff9d96; --badBg:#4a2523; --warn:#f5cd5b; --warnBg:#3d3418;
-  --blue:#8fb8ff; --blueBg:#1a2842; --orange:#ffb27a; --orangeBg:#3f2a17;
+  --bg:#1a1d23; --panel:#22262e; --panel2:#2a2f38; --ink:#e8eaed; --muted:#9aa0a9; --line:#363c47;
+  --head:rgba(26,29,35,.88); --headInk:#e8eaed; --headLine:#363c47;
+  --accent:#e8a623; --onAccent:#1a1d23; --ring:#e8a623;
+  --input:#1a1d23; --inputLine:#6b7383; --thead:#1e2229; --theadInk:#c3c8d0; --hover:#2a2f38;
+  --ok:#6fd49a; --okBg:#173528; --bad:#ff948c; --badBg:#40232a; --warn:#e9dc7a; --warnBg:#34311a;
+  --blue:#8fb8ff; --blueBg:#1c2a45; --orange:#ffb27a; --orangeBg:#40291a;
   --blueSolid:#8ab4f8; --orangeSolid:#fcad70; --onSolid:#0d1a30;
-  --done:#26262a; --doneInk:#76756f; --shadow:0 6px 22px rgba(0,0,0,.6);
+  --done:#1d2026; --doneInk:#8b919b; --shadow:0 8px 24px rgba(0,0,0,.5);
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Roboto,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
-header{background:var(--head);color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;position:sticky;top:0;z-index:20}
-header h1{font-size:17px;margin:0;color:var(--headInk);letter-spacing:.3px;display:flex;align-items:center}
-header h1 #season{color:inherit;opacity:1;font-weight:inherit;font-size:inherit;margin-left:6px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+header{background:var(--head);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--headLine);color:var(--headInk);padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;position:sticky;top:0;z-index:20}
+header h1{font-size:19px;font-weight:700;margin:0;color:var(--headInk);letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+header h1 #season{font-size:12px;font-weight:600;letter-spacing:0;color:var(--headInk);border:1px solid var(--headLine);background:rgba(255,255,255,.06);border-radius:999px;padding:3px 12px}
+header h1 #season:empty{display:none}
 header h1 a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:10px}
 .brand-logo{height:48px;margin:-6px 0;width:auto;display:block}
-.meta{font-size:12px;color:#bbb;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-left:auto}
-.pill{border-radius:999px;padding:2px 10px;font-weight:600;font-size:12px;cursor:pointer;border:0}
-.pill.ok{background:#1e8e3e;color:#fff}.pill.warn{background:#f9ab00;color:#111}.pill.bad{background:#d93025;color:#fff}
-button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:5px 10px}
-button.primary{background:var(--accent);border-color:var(--accent);color:var(--onAccent);font-weight:600}
+header .meta button{display:inline-flex;align-items:center;gap:6px}
+header .ic{color:var(--accent);flex:none}
+.meta{font-size:12px;color:#aab0ba;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-left:auto}
+.pill{border-radius:999px;padding:3px 12px;font-weight:600;font-size:12px;cursor:pointer;border:0}
+.pill.ok{background:#157a35;color:#fff}.pill.warn{background:var(--accent);color:var(--onAccent)}.pill.bad{background:#c5221f;color:#fff}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:10px;padding:6px 12px}
+button.primary:hover{border-color:transparent;filter:brightness(1.07)}
+button.primary:disabled{filter:none}
+button.primary{background:linear-gradient(135deg,#f5c34a 0%,#e8a623 55%,#c48b1a 100%);border-color:transparent;color:var(--onAccent);font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.3)}
 button:hover{border-color:var(--muted)}
-button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+header :focus-visible{outline-color:#e8a623}
 ::selection{background:var(--accent);color:var(--onAccent)}
 button:disabled{opacity:.5;cursor:default}
-header button{background:rgba(255,255,255,.08);color:#f2f2f2;border-color:rgba(255,255,255,.22)}
-header button:hover{background:rgba(255,255,255,.16)}
-nav{display:flex;gap:4px;padding:8px 16px 0;flex-wrap:wrap;background:var(--bg)}
-nav button{border-radius:8px 8px 0 0;border-bottom:0;padding:7px 14px;background:transparent;color:var(--muted)}
-nav button.on{background:var(--panel);color:var(--ink);font-weight:600;border-color:var(--line)}
+header button{background:rgba(255,255,255,.06);color:#e8eaed;border-color:var(--headLine)}
+header button:hover{background:rgba(255,255,255,.12)}
+nav{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:12px 16px 16px}
+nav button{border-radius:0;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:8px 14px;background:transparent;color:var(--muted);font-weight:500}
+nav button:hover{color:var(--ink);border-bottom-color:var(--line)}
+nav button.on{color:var(--ink);font-weight:700;border-bottom-color:var(--accent)}
 main{padding:0 16px 40px}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:14px}
+:root:not([data-theme="dark"]) nav button.on{border-bottom-color:var(--ring)}
+:root:not([data-theme="dark"]) input[type=checkbox]{accent-color:var(--ring)}
+.panel{background:none;border:0;padding:0}
 .layout{display:grid;grid-template-columns:minmax(300px,370px) minmax(0,1fr);gap:18px;align-items:start}
 footer{text-align:center;color:var(--muted);font-size:12.5px;padding:2px 16px 28px}
 footer b{color:var(--ink)}
 .layout>div{min-width:0}
 @media (max-width:900px){.layout{grid-template-columns:1fr}}
-@media (max-width:520px){main{padding:0 8px 30px}nav{padding:8px 8px 0}.panel{padding:10px}header{padding:8px 10px}}
-.box{border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:12px}
-.box h3{margin:0 0 8px;font-size:14px}
+@media (max-width:520px){main{padding:0 8px 30px}nav{margin:8px 8px 12px}header{padding:8px 10px;position:static}header h1{font-size:17px}.box{padding:12px}}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.box h2{margin:0 0 10px;font-size:15px;font-weight:700;letter-spacing:-.01em}
+.mmrbar{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.sw{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:600}
+.hiddenbadge{border:1px solid var(--accent);color:var(--ink);background:var(--warnBg);border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700}
+.nomm .prow{grid-template-columns:18px minmax(0,1fr) 46px}
+.nomm .prow.t{grid-template-columns:18px minmax(0,1fr) 50px}
+.nomm .phead{grid-template-columns:18px minmax(0,1fr) 46px}
+.nomm .phead.t{grid-template-columns:18px minmax(0,1fr) 50px}
+.nomm .prow .b,.nomm .prow .e,.nomm .phead span:nth-child(3),.nomm .phead span:nth-child(4){display:none}
 .set{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center}
 .set .k{font-size:12px;color:var(--muted)}
 .set .v{font-weight:600;font-variant-numeric:tabular-nums}
-select,input[type=text],input[type=password]{font:inherit;background:var(--input);color:var(--ink);border:1px solid var(--inputLine);border-radius:6px;padding:5px 8px;min-width:0;width:100%}
+select,input[type=text],input[type=password]{font:inherit;background:var(--input);color:var(--ink);border:1px solid var(--inputLine);border-radius:10px;padding:6px 10px;min-width:0;width:100%}
 .note{color:var(--muted);font-size:12px}
-.scroll{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:6px}
+.scroll{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
 table{border-collapse:collapse;width:100%}
 th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
-th{background:var(--thead);color:var(--theadInk);font-weight:600;position:sticky;top:0;z-index:2;font-size:12.5px;border-bottom:2px solid var(--accent)}
+th{background:var(--thead);color:var(--theadInk);font-weight:600;position:sticky;top:0;z-index:2;font-size:13px;border-bottom:1px solid var(--line)}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 td.c,th.c{text-align:center}
 .chip{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:middle;border:1px solid rgba(0,0,0,.2)}
@@ -74,7 +97,7 @@ td.c,th.c{text-align:center}
 .badc{background:var(--badBg);color:var(--bad);font-weight:600}
 .promo{background:var(--warnBg);color:var(--warn);font-weight:600}
 .behind{background:var(--warnBg);color:var(--warn);font-weight:700}
-.banner{border-radius:6px;padding:8px 12px;margin-bottom:12px;font-size:13px}
+.banner{border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:13px}
 .banner.bad{background:var(--badBg);color:var(--bad)}
 .banner.warn{background:var(--warnBg);color:var(--warn)}
 .banner.ok{background:var(--okBg);color:var(--ok)}
@@ -87,10 +110,10 @@ td.c,th.c{text-align:center}
 .phead{display:grid;grid-template-columns:18px minmax(0,1fr) 50px 50px 46px;gap:6px;font-size:12px;color:var(--muted);margin-bottom:4px}
 .phead.t{grid-template-columns:18px minmax(0,1fr) 50px 50px 50px}
 .phead span:nth-child(n+3){text-align:right}
-.pmsg{font-size:11px;color:var(--bad);margin:-3px 0 5px 24px}
+.pmsg{font-size:12px;color:var(--bad);margin:-3px 0 5px 24px}
 .pmsg.w{color:var(--warn)}
 td .nm{font-weight:600}
-td .mm{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+td .mm{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 td .mm.promo{background:none;color:var(--warn)}
 tr.done td{background:var(--done)!important;color:var(--doneInk)}
 tr.done td .nm,tr.done td .mm{color:var(--doneInk)}
@@ -99,11 +122,20 @@ td.blue{background:var(--blueBg)}
 td.orange{background:var(--orangeBg)}
 td.team{white-space:normal;min-width:120px}
 td.team .p{display:flex;justify-content:space-between;gap:8px}
-.winbtn{padding:3px 8px;font-size:12px;min-width:68px}
+.wins{display:flex;gap:8px;justify-content:center}
+.winbtn{padding:7px 12px;font-size:13px;min-width:84px;min-height:36px}
+.winbtn.b{border-color:var(--blue);color:var(--blue);background:var(--blueBg)}
+.winbtn.o{border-color:var(--orange);color:var(--orange);background:var(--orangeBg)}
+.prog{font-size:15px;font-weight:600}
+.prog .note{font-weight:400}
+.nexttag{display:inline-block;background:var(--accent);color:var(--onAccent);font-size:11px;font-weight:700;border-radius:4px;padding:1px 6px;margin-right:4px}
+tr.next td{box-shadow:inset 0 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
+tr.next td.n{font-weight:700}
+tr.played td.lost,tr.played td.lost+td.n{background:var(--done)}
 .winbtn.b.on{background:var(--blueSolid);border-color:var(--blueSolid);color:var(--onSolid);font-weight:700}
 .winbtn.o.on{background:var(--orangeSolid);border-color:var(--orangeSolid);color:var(--onSolid);font-weight:700}
 td.won{box-shadow:inset 4px 0 0 var(--ok)}
-input[type=checkbox]{width:18px;height:18px;accent-color:#1e8e3e;cursor:pointer}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);cursor:pointer}
 details.help{margin-top:4px}
 details.help summary{cursor:pointer;font-weight:600;color:var(--bad)}
 details.help ul{margin:6px 0 0 18px;padding:0}
@@ -112,7 +144,9 @@ details.help li{margin-bottom:4px}
 .loading{padding:40px;text-align:center;color:var(--muted)}
 .hidden{display:none}
 textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--input);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;min-height:90px}
-.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--head);color:#fff;border:1px solid rgba(255,255,255,.2);padding:8px 14px;border-radius:6px;font-size:13px;z-index:50}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#22262e;color:#e8eaed;border:1px solid #363c47;padding:8px 14px;border-radius:10px;font-size:13px;z-index:50;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.toast.undo{display:flex;align-items:center;gap:14px;padding:8px 8px 8px 14px}
+.toast.undo button{background:var(--accent);border-color:var(--accent);color:var(--onAccent);font-weight:600;padding:4px 12px}
 .sug{position:fixed;z-index:60;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);max-height:280px;overflow:auto;min-width:200px}
 .sug .si,.sug .sh{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:6px 12px;align-items:center}
 .sug.t .si,.sug.t .sh{grid-template-columns:minmax(0,1fr) 120px}
@@ -139,7 +173,8 @@ header .seg button{padding:3px 9px;border-radius:5px;font-size:12px}
 header .seg button[aria-pressed="true"]{background:var(--accent);color:var(--onAccent);font-weight:600}
 #signout:empty{display:none}
 #signout form{display:block;margin:6px 0 0;padding-top:6px;border-top:1px solid var(--line)}
-header #signout button{width:100%;text-align:left;padding:7px 8px}
+header #signout button,header .menu .startover{width:100%;text-align:left;padding:7px 8px}
+header .menu .startover{margin-top:2px}
 #acctBtn{display:inline-flex;align-items:center;gap:6px;max-width:220px}
 #who{font-weight:700;color:var(--headInk);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #who:empty:before{content:'Account';font-weight:400;color:#f2f2f2}
@@ -151,17 +186,18 @@ header #signout button{width:100%;text-align:left;padding:7px 8px}
 </head>
 <body>
 <header>
-  <h1><a id="home" href="./" title="Start over"><img class="brand-logo" src="rsc-logo.png" alt="RSC">RSC Lineups & Tryouts</a><span id="season"></span></h1>
+  <h1><a id="home" href="./"><img class="brand-logo" src="rsc-logo.png" alt="">RSC Lineups & Tryouts</a><span id="season"></span></h1>
   <div class="meta">
     <button id="statusPill" class="pill warn" title="Data checks">Loading…</button>
     <span id="updated"></span>
-    <button id="linkBtn" title="Copy a link that opens this exact setup">🔗 <span class="lbl">Copy link</span></button>
-    <button id="refreshBtn" title="Re-read the sheets">↻ <span class="lbl">Refresh</span></button>
+    <button id="linkBtn" title="Copy a link that opens this exact setup"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></svg><span class="lbl">Copy link</span></button>
+    <button id="refreshBtn" title="Re-read the sheets"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg><span class="lbl">Refresh</span></button>
     <div class="pop" id="acctWrap">
       <button id="acctBtn" data-pop aria-controls="acctMenu" aria-expanded="false" title="Account and theme"><span id="who"></span><span class="caret" aria-hidden="true">▾</span></button>
       <div class="menu" id="acctMenu" hidden>
         <div class="mhead" id="acctHead"></div>
         <div class="mrow"><span>Theme</span><span class="seg" role="group" aria-label="Theme"><button type="button" data-theme-set="auto" aria-pressed="false">Auto</button><button type="button" data-theme-set="light" aria-pressed="false">Light</button><button type="button" data-theme-set="dark" aria-pressed="false">Dark</button></span></div>
+        <button type="button" class="startover" data-act="startOver" title="Clear the players and results on both tabs. You can undo it right after.">Start over</button>
         <span id="signout"></span>
       </div>
     </div>
@@ -329,7 +365,30 @@ function opts(list, cur, blank){
   if (!found && cur) h += '<option value="'+esc(cur)+'" selected>'+esc(cur)+' (unavailable)</option>';
   return h;
 }
-function toast(msg){ var t=document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.appendChild(t); setTimeout(function(){ t.remove(); }, 1800); }
+function toast(msg){ var t=document.createElement('div'); t.className='toast'; t.setAttribute('role','status'); document.body.appendChild(t); t.textContent=msg; setTimeout(function(){ t.remove(); }, 1800); }
+// A destructive action that can be taken back: run it, then offer Undo for a while (one such toast at a time).
+// Undo only applies while nothing else has changed since; otherwise it would overwrite newer work.
+// Ctrl+Z (or Cmd+Z) also undoes it, when the cursor is not in a text field.
+var undoToast = null, undoRun = null;
+function undoable(msg, change, focusBack){
+  var before = JSON.stringify({L:S.L, T:S.T});
+  change(); render();
+  var after = JSON.stringify({L:S.L, T:S.T});
+  if (undoToast) undoToast.remove();
+  var t = undoToast = document.createElement('div'); t.className = 'toast undo'; t.setAttribute('role','status');
+  document.body.appendChild(t);   // attach the (empty) live region first, then fill it, so it is announced
+  var label = document.createElement('span'); label.textContent = msg;
+  var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Undo';
+  var gone = function(){ t.remove(); if (undoToast===t) { undoToast = null; undoRun = null; } };
+  var run = undoRun = function(){
+    if (JSON.stringify({L:S.L, T:S.T}) !== after) { gone(); toast('Undo is no longer available: the setup has changed since.'); return; }
+    var o = JSON.parse(before); S.L = o.L; S.T = o.T; gone(); render();
+    var f = focusBack && document.querySelector(focusBack); if (f) f.focus();
+  };
+  b.addEventListener('click', run);
+  t.appendChild(label); t.appendChild(b);
+  setTimeout(gone, 12000);
+}
 function copyText(txt){
   var done=function(){ toast('Copied'); };
   var fallback=function(){ var ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch(e){ toast('Copy failed, select and copy manually'); } ta.remove(); };
@@ -337,8 +396,8 @@ function copyText(txt){
 }
 
 // ---------- theme (Auto / Light / Dark) ----------
-var THEME = 'auto';
-try { THEME = localStorage.getItem('rsclt_theme') || 'auto'; } catch(e) {}
+var THEME = 'dark';   // dark is the default, like rscna.com; Auto and Light stay in the account menu
+try { THEME = localStorage.getItem('rsclt_theme') || 'dark'; } catch(e) {}
 if (['auto','light','dark'].indexOf(THEME)<0) THEME = 'auto';
 function applyTheme(){
   var dark = THEME==='dark' || (THEME==='auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -435,7 +494,8 @@ function load(src, force){
     else { $('checks').className=''; $('checks').innerHTML = '<div class="banner bad">Refresh failed: '+msg+'. Showing data from '+timeStr(DATA.c.builtAt)+'.</div>'; }
   });
 }
-function setBusy(){ var b=$('refreshBtn'), busy=loading.c||loading.tm; b.disabled=busy; b.innerHTML='↻ <span class="lbl">'+(busy?'Loading…':'Refresh')+'</span>'; }
+var IC_REFRESH = '<svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>';
+function setBusy(){ var b=$('refreshBtn'), busy=loading.c||loading.tm; b.disabled=busy; b.innerHTML=IC_REFRESH+'<span class="lbl">'+(busy?'Loading…':'Refresh')+'</span>'; }
 function fixState(){
   if (DATA.c && S.L.t && DATA.c.tierNames.indexOf(S.L.t)<0) S.L.t='';
   var td = DATA[S.T.src];
@@ -479,7 +539,7 @@ function renderHeader(){
   else if (d.issues.length) { pill.className='pill warn'; pill.textContent=d.issues.length+' data note'+(d.issues.length>1?'s':''); }
   else { pill.className='pill ok'; pill.textContent=d.players.length+' players'; }
   var sea = newestSeason([d.season, DATA.tm && DATA.tm.season]) || DBA_SEASON;
-  $('season').textContent = sea ? ' • '+seasonLabel(sea) : '';
+  $('season').textContent = sea ? seasonLabel(sea) : '';
   $('updated').textContent = 'Data as of '+timeStr(d.builtAt);
   renderChecks();
 }
@@ -507,6 +567,8 @@ function render(){
     if (ae.dataset.sh) sel = '[data-sh="'+ae.dataset.sh+'"]';
     else if (ae.dataset.slot) sel = '[data-tabk="'+ae.dataset.tabk+'"][data-slot="'+ae.dataset.slot+'"]';
     else if (ae.dataset.k) sel = '[data-k="'+ae.dataset.k+'"]';
+    else if (ae.dataset.win) sel = '[data-win="'+ae.dataset.win+'"][data-side="'+ae.dataset.side+'"]';
+    else if (ae.dataset.act) sel = '[data-act="'+ae.dataset.act+'"]';
   }
   $('view').innerHTML = S.tab==='S' && IS_ADMIN ? renderSheets() : S.tab==='T' ? renderT() : renderL();
   if (sel) { var n = document.querySelector(sel); if (n) n.focus(); }
@@ -528,30 +590,36 @@ function lineupGames(){
   });
   return {n:n, games:games, t:t};
 }
+// The Show MMR switch sits above the results. With it off, a player sees names only (no MMR numbers, no fits / doesn't-fit marks),
+// and this badge says so.
+function mmrBar(k){
+  var on = k==='L' ? S.L.m : S.T.m;
+  return '<div class="mmrbar"><label class="sw"><input type="checkbox" data-k="'+k+'.m"'+(on?' checked':'')+'><span>Show MMR</span></label>'+
+    (on ? '' : '<span class="hiddenbadge" role="status">MMR hidden: names only</span>')+'</div>';
+}
 function renderL(){
   var d = DATA.c, t = tierOf('c', S.L.t), G = lineupGames();
   var counts = {}; G.games.forEach(function(g){ if (g.played) g.idx.forEach(function(s){ counts[s]=(counts[s]||0)+1; }); });
   var slots = filled(S.L.p), maxC = 0; slots.forEach(function(s){ maxC=Math.max(maxC, counts[s]||0); });
 
-  var h = '<div class="layout"><div>';
+  var h = mmrBar('L') + '<div class="layout"><div>';
   // settings
-  h += '<div class="box"><h3>Settings</h3><div class="set">'+
+  h += '<div class="box"><h2>Settings</h2><div class="set">'+
     '<span class="k">Tier</span><select data-k="L.t">'+opts(d.tierNames.map(function(x){return [x,x];}), S.L.t, '— select tier —')+'</select>'+
     '<span class="k">MMR cap</span><span class="v">'+(t?esc(t.cap):'')+'</span>'+
     '<span class="k">Tier min</span><span class="v">'+(t?esc(t.min):'')+'</span>'+
     '<span class="k">Tier max</span><span class="v">'+(t?esc(t.max):'')+'</span>'+
-    '<span class="k">Show MMR</span><span><input type="checkbox" data-k="L.m"'+(S.L.m?' checked':'')+'></span>'+
     tierBox('L','c')+
   '</div></div>';
   // players
-  h += '<div class="box"><h3>Players <span class="note">(4–7)</span></h3><div class="phead"><span></span><span>Player</span><span title="True MMR">Base</span><span title="Effective MMR: what a promoted player counts as in the selected tier">Eff.</span><span>Played</span></div>';
+  h += '<div class="box'+(S.L.m?'':' nomm')+'"><h2>Players <span class="note">(4–7)</span></h2><div class="phead"><span></span><span>Player</span><span title="True MMR">Base</span><span title="Effective MMR: what a promoted player counts as in the selected tier">Eff.</span><span>Played</span></div>';
   for (var i=1;i<=SLOTS;i++){
     var nm = S.L.p[i-1].trim(), r = nm && S.L.m ? mmr('c', S.L.t, nm) : null, known = !nm || d.by[nm];
     var c = nm ? (counts[i]||0) : '';
     h += '<div class="prow"><span class="i">'+i+'</span><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-tabk="L" data-slot="'+i+'" value="'+esc(S.L.p[i-1])+'" placeholder="Player '+i+'">'+
       '<span class="b">'+(r?r.base:'')+'</span><span class="e'+(r&&r.promo?' promo':'')+'" title="'+(r&&r.promo?'Promoted from a lower tier: counts as '+r.v+' instead of '+r.base:'')+'">'+(r&&r.promo?r.v:'')+'</span>'+
       '<span class="c'+(nm&&c<maxC?' behind':'')+'">'+c+'</span></div>';
-    if (!known) h += '<div class="pmsg w">Not in Contracts (MMR blank)</div>';
+    if (!known) h += '<div class="pmsg w">Not in Contracts'+(S.L.m?' (MMR blank)':'')+'</div>';
   }
   h += '<div class="row" style="margin-top:8px"><button data-act="Lclear">Clear players</button><button data-act="LclearPlayed">Clear played</button></div></div>';
   h += helpL() + '</div><div>';
@@ -561,12 +629,12 @@ function renderL(){
   else {
     var fit = G.games.filter(function(g){ return g.room!=null && roomClass(g.room,t)!=='badc'; }).length;
     var played = G.games.filter(function(g){ return g.played; }).length;
-    h += '<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="note">'+G.games.length+' lineups'+(t&&S.L.m?' · '+fit+' fit cap':'')+' · '+played+' played</span><button data-act="Lcopy">Copy for Discord</button></div>';
-    h += '<div class="scroll"><table><thead><tr><th class="n">Game</th><th>Player</th><th>Player</th><th>Player</th><th class="n" title="Total of the 3 players">Total</th><th class="n" title="Highest MMR 4th player that still fits cap">Room for 4th</th><th class="c">Played</th></tr></thead><tbody>';
+    h += '<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="note">'+G.games.length+' lineups'+(t&&S.L.m?' · '+fit+' fit cap':'')+' · '+played+' played</span><button class="primary" data-act="Lcopy">Copy for Discord</button></div>';
+    h += '<div class="scroll"><table><thead><tr><th class="n">Game</th><th>Player</th><th>Player</th><th>Player</th>'+(S.L.m?'<th class="n" title="Total of the 3 players">Total</th><th class="n" title="Highest MMR 4th player that still fits cap">Room for 4th</th>':'')+'<th class="c">Played</th></tr></thead><tbody>';
     G.games.forEach(function(g){
       h += '<tr class="'+(g.played?'done':'')+'"><td class="n">'+g.no+'</td>';
-      g.idx.forEach(function(s,k){ var v=g.vals[k]; h += '<td><div class="nm">'+esc(S.L.p[s-1])+'</div><div class="mm'+(v&&v.promo?' promo':'')+'">'+(v?v.v:'&nbsp;')+'</div></td>'; });
-      h += '<td class="n"><b>'+(g.total!=null?g.total:'')+'</b></td><td class="n '+roomClass(g.room,t)+'">'+(g.room!=null?g.room:'')+'</td>'+
+      g.idx.forEach(function(s,k){ var v=g.vals[k]; h += '<td><div class="nm">'+esc(S.L.p[s-1])+'</div>'+(S.L.m?'<div class="mm'+(v&&v.promo?' promo':'')+'">'+(v?v.v:'&nbsp;')+'</div>':'')+'</td>'; });
+      h += (S.L.m?'<td class="n"><b>'+(g.total!=null?g.total:'')+'</b></td><td class="n '+roomClass(g.room,t)+'">'+(g.room!=null?g.room:'')+'</td>':'')+
         '<td class="c"><input type="checkbox" data-played="'+g.key+'"'+(g.played?' checked':'')+'></td></tr>';
     });
     h += '</tbody></table></div>';
@@ -617,15 +685,14 @@ function renderT(){
     (g.win==='b'?g.o:g.b).forEach(function(s){ rec[s]=rec[s]||{w:0,l:0}; rec[s].l++; }); });
   var tierNames = d ? d.tierNames : [];
 
-  var h = '<div class="layout"><div>';
-  h += '<div class="box"><h3>Settings</h3><div class="set">'+
+  var h = mmrBar('T') + '<div class="layout"><div>';
+  h += '<div class="box"><h2>Settings</h2><div class="set">'+
     '<span class="k">Player source</span><select data-k="T.src">'+opts(TM_ROLE || (src==='tm' && !ACCESS_KNOWN) ? [['c','Contracts'],['tm','Tier Maker 🔒']] : [['c','Contracts']], src)+'</select>'+
     '<span class="k">Tier</span><select data-k="T.t"'+(d?'':' disabled')+'>'+opts(tierNames.map(function(x){return [x,x];}), S.T.t, '— select tier —')+'</select>'+
     '<span class="k">MMR cap</span><span class="v">'+(t?esc(t.cap):'')+'</span>'+
     '<span class="k">Tier min</span><span class="v">'+(t?esc(t.min):'')+'</span>'+
     '<span class="k">Tier max</span><span class="v">'+(t?esc(t.max):'')+'</span>'+
     '<span class="k">7-player schedule</span><select data-k="T.sch">'+opts(SCHED_OPTS, S.T.sch)+'</select>'+
-    '<span class="k">Show MMR</span><span><input type="checkbox" data-k="T.m"'+(S.T.m?' checked':'')+'></span>'+
     tierBox('T',src)+
   '</div>';
   if (src==='tm') {
@@ -636,35 +703,36 @@ function renderT(){
   }
   h += '</div>';
 
-  h += '<div class="box"><h3>Players <span class="note">(6–7)</span></h3><div class="phead t"><span></span><span>Player</span><span title="True MMR">Base</span><span title="Effective MMR: what a promoted player counts as in the selected tier">Eff.</span><span>W–L</span></div>';
+  h += '<div class="box'+(S.T.m?'':' nomm')+'"><h2>Players <span class="note">(6–7)</span></h2><div class="phead t"><span></span><span>Player</span><span title="True MMR">Base</span><span title="Effective MMR: what a promoted player counts as in the selected tier">Eff.</span><span>W–L</span></div>';
   for (var i=1;i<=SLOTS;i++){
     var nm = S.T.p[i-1].trim(), r = nm && S.T.m && d ? mmr(src, S.T.t, nm) : null, known = !nm || !d || d.by[nm];
     var rc = rec[i] || {w:0,l:0};
     h += '<div class="prow t"><span class="i">'+i+'</span><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-tabk="T" data-slot="'+i+'" value="'+esc(S.T.p[i-1])+'" placeholder="Player '+i+'">'+
       '<span class="b">'+(r?r.base:'')+'</span><span class="e'+(r&&r.promo?' promo':'')+'" title="'+(r&&r.promo?'Promoted from a lower tier: counts as '+r.v+' instead of '+r.base:'')+'">'+(r&&r.promo?r.v:'')+'</span>'+
       '<span class="c">'+(nm?rc.w+'–'+rc.l:'')+'</span></div>';
-    if (!known) h += '<div class="pmsg w">Not in '+(src==='tm'?'Tier Maker':'Contracts')+' (MMR blank)</div>';
+    if (!known) h += '<div class="pmsg w">Not in '+(src==='tm'?'Tier Maker':'Contracts')+(S.T.m?' (MMR blank)':'')+'</div>';
   }
   h += '<div class="row" style="margin-top:8px"><button data-act="Tclear">Clear players</button><button data-act="TclearWins">Clear results</button></div></div>';
   h += helpT() + '</div><div>';
 
   if (!G.games.length) h += '<div class="banner warn">Enter 6 or 7 players to see the rotation'+(G.n?' ('+G.n+' entered)':'')+'.</div>';
   else {
-    var done = G.games.filter(function(g){return g.win;}).length;
-    h += '<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="note">'+G.games.length+' games · '+done+' played</span><button data-act="Tcopy">Copy results for Discord</button></div>';
-    h += '<div class="scroll"><table><thead><tr><th class="n">Game</th><th>Blue team</th><th class="n">MMR</th><th class="c">Winner</th><th>Orange team</th><th class="n">MMR</th><th class="n" title="Blue total minus Orange total">MMR Δ</th>'+(G.n===7?'<th>Sitting</th>':'')+'</tr></thead><tbody>';
+    var done = G.games.filter(function(g){return g.win;}).length, next = null;
+    for (var gi=0; gi<G.games.length; gi++) if (!G.games[gi].win) { next = G.games[gi].no; break; }
+    h += '<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="prog">'+(next!=null?'Next: game '+next+' of '+G.games.length:'All '+G.games.length+' games played')+' <span class="note">· '+done+' played</span></span><button class="primary" data-act="Tcopy">Copy results for Discord</button></div>';
+    h += '<div class="scroll"><table><thead><tr><th class="n">Game</th><th>Blue team</th>'+(S.T.m?'<th class="n">MMR</th>':'')+'<th class="c">Winner</th><th>Orange team</th>'+(S.T.m?'<th class="n">MMR</th><th class="n" title="Blue total minus Orange total">MMR Δ</th>':'')+(G.n===7?'<th>Sitting</th>':'')+'</tr></thead><tbody>';
     G.games.forEach(function(g){
-      h += '<tr class="'+(g.win?'':'')+'"><td class="n">'+g.no+'</td>'+teamCell(g.b,g.bv,'blue',g.win==='b')+mmrCell(g.bt,g.br,t)+
-        '<td class="c"><div style="display:flex;flex-direction:column;gap:4px"><button class="winbtn b'+(g.win==='b'?' on':'')+'" data-win="'+g.no+'" data-side="b">Blue won</button><button class="winbtn o'+(g.win==='o'?' on':'')+'" data-win="'+g.no+'" data-side="o">Orange won</button></div></td>'+
-        teamCell(g.o,g.ov,'orange',g.win==='o')+mmrCell(g.ot,g.or,t)+'<td class="n">'+(g.dl!=null?(g.dl>0?'+':'')+g.dl:'')+'</td>'+
+      h += '<tr class="'+(g.win?'played':g.no===next?'next':'')+'"><td class="n">'+(g.no===next?'<span class="nexttag">Next</span> ':'')+g.no+'</td>'+teamCell(g.b,g.bv,'blue',g.win==='b',g.win==='o')+(S.T.m?mmrCell(g.bt,g.br,t):'')+
+        '<td class="c"><div class="wins"><button class="winbtn b'+(g.win==='b'?' on':'')+'" data-win="'+g.no+'" data-side="b" aria-pressed="'+(g.win==='b')+'" aria-label="Game '+g.no+': Blue won">Blue won</button><button class="winbtn o'+(g.win==='o'?' on':'')+'" data-win="'+g.no+'" data-side="o" aria-pressed="'+(g.win==='o')+'" aria-label="Game '+g.no+': Orange won">Orange won</button></div></td>'+
+        teamCell(g.o,g.ov,'orange',g.win==='o',g.win==='b')+(S.T.m?mmrCell(g.ot,g.or,t)+'<td class="n">'+(g.dl!=null?(g.dl>0?'+':'')+g.dl:'')+'</td>':'')+
         (G.n===7?'<td>'+esc(S.T.p[g.s-1])+'</td>':'')+'</tr>';
     });
     h += '</tbody></table></div>';
   }
   return h + '</div></div>';
 }
-function teamCell(slots, vals, cls, won){
-  return '<td class="team '+cls+(won?' won':'')+'">'+slots.map(function(s,k){ var v=vals[k];
+function teamCell(slots, vals, cls, won, lost){
+  return '<td class="team '+cls+(won?' won':'')+(lost?' lost':'')+'">'+slots.map(function(s,k){ var v=vals[k];
     return '<div class="p"><span class="nm">'+esc(S.T.p[s-1])+'</span><span class="mm'+(v&&v.promo?' promo':'')+'">'+(v?v.v:'')+'</span></div>'; }).join('')+'</td>';
 }
 function mmrCell(total, room, t){
@@ -765,7 +833,7 @@ function sugShow(input, unfiltered){
   });
   var all = starts.concat(has, nStarts, nHas);
   sug.input = input; sug.items = all.slice(0, 80); sug.at = q && sug.items.length ? 0 : -1;
-  var el = sugEl(), showT = !!d.hasTier;
+  var el = sugEl(), showT = !!d.hasTier && S[k].m;   // tier is an MMR proxy: hide it with MMR
   var head = '<div class="sh"><span>Player</span>'+(showT?'<span>Tier</span>':'')+'</div>';
   el.innerHTML = sug.items.length
     ? head + sug.items.map(function(p,n){
@@ -869,7 +937,7 @@ function shInfoRow(label, s){
 }
 function renderSheets(){
   var h = '<div class="layout"><div>';
-  h += '<div class="box"><h3>Sheets in use</h3>';
+  h += '<div class="box"><h2>Sheets in use</h2>';
   if (SH.loading && !SH.info) h += '<div class="note">Reading the sheets…</div>';
   else if (SH.err) h += '<div class="pmsg" style="margin:0">'+esc(SH.err)+'</div>';
   else if (SH.info) {
@@ -878,7 +946,7 @@ function renderSheets(){
   }
   h += '<div class="row" style="margin-top:8px"><button data-act="shReload"'+(SH.loading?' disabled':'')+'>Reload</button></div></div></div><div>';
   var key = shKey(), any = !!(SH.cIn.trim() || SH.tIn.trim()), canSave = SH.checked && SH.checked===key && !SH.busy;
-  h += '<div class="box"><h3>Change sheets</h3>'+
+  h += '<div class="box"><h2>Change sheets</h2>'+
     '<div class="note" style="margin-bottom:8px">Paste a Google Sheets link (or its ID). Leave a field empty to keep the sheet now in use. The sheet must be shared with the Google account that owns the Apps Script. Check reads it first; nothing changes until you Save.</div>'+
     '<div class="set"><span class="k">Contracts</span><input type="text" data-sh="c" value="'+esc(SH.cIn)+'" placeholder="Paste a Google Sheets link" autocomplete="off" spellcheck="false">'+
     '<span class="k">Tier Maker</span><input type="text" data-sh="t" value="'+esc(SH.tIn)+'" placeholder="Paste a Google Sheets link" autocomplete="off" spellcheck="false"></div>'+
@@ -934,13 +1002,6 @@ document.addEventListener('click', function(e){
   lastActivity = Date.now();
   var tgt = e.target;   // clicking a slot that already has the cursor (e.g. after a pick) opens its list
   if (tgt && tgt.dataset && tgt.dataset.slot && sug.input!==tgt) sugFocusShow(tgt);
-  var home = e.target.closest && e.target.closest('#home');
-  if (home) {   // start over: forget the saved setup (the Tier Maker passcode stays) and load the clean page
-    e.preventDefault();
-    try { localStorage.removeItem(STATE_KEY); } catch(x) {}
-    location.href = home.href;
-    return;
-  }
   var el = e.target.closest('button'); if (!el) return;
   if (el.dataset.tab) { S.tab = el.dataset.tab; renderTabs(); render(); if (S.tab==='S' && !SH.info && !SH.loading) shLoad(); return; }
   if (el.dataset.themeSet) { THEME = el.dataset.themeSet; try { localStorage.setItem('rsclt_theme', THEME); } catch(x) {} applyTheme(); return; }
@@ -953,16 +1014,32 @@ document.addEventListener('click', function(e){
     render(); return;
   }
   var a = el.dataset.act;
-  if (a==='Lclear') { S.L.p = blanks(); S.L.pl = []; render(); }
-  else if (a==='LclearPlayed') { S.L.pl = []; render(); }
+  if (a==='Lclear') undoable('Players and played marks cleared.', function(){ S.L.p = blanks(); S.L.pl = []; }, '[data-act="Lclear"]');
+  else if (a==='LclearPlayed') undoable('Played marks cleared.', function(){ S.L.pl = []; }, '[data-act="LclearPlayed"]');
   else if (a==='Lcopy') copyL();
-  else if (a==='Tclear') { S.T.p = blanks(); S.T.w = {}; render(); }
-  else if (a==='TclearWins') { S.T.w = {}; render(); }
+  else if (a==='Tclear') undoable('Players and results cleared.', function(){ S.T.p = blanks(); S.T.w = {}; }, '[data-act="Tclear"]');
+  else if (a==='TclearWins') undoable('Results cleared.', function(){ S.T.w = {}; }, '[data-act="TclearWins"]');
+  else if (a==='startOver') {
+    var pop = $('acctMenu'), ab = $('acctBtn');
+    if (pop && !pop.hidden && ab) { ab.click(); ab.focus(); }   // close the menu through its own toggle so its open/closed state stays in step
+    undoable('Started over.', function(){
+      S.L = {t:'', p:blanks(), m:true, lo:S.L.lo, pl:[]};
+      S.T = {t:'', src:'c', sch:'7', p:blanks(), m:true, lo:S.T.lo, w:{}};
+    }, '#acctBtn');
+  }
   else if (a==='Tcopy') copyT();
   else if (a==='shCheck') shSend(false);
   else if (a==='shSave') shSend(true);
   else if (a==='shReload') { SH.info = null; shLoad(); }
 
+});
+
+document.addEventListener('keydown', function(e){
+  if ((e.ctrlKey||e.metaKey) && !e.shiftKey && !e.altKey && (e.key==='z'||e.key==='Z') && undoRun) {
+    var tg = e.target && e.target.tagName;
+    if (tg==='INPUT' || tg==='TEXTAREA' || tg==='SELECT') return;   // keep the browser's own undo in text fields
+    e.preventDefault(); undoRun();
+  }
 });
 
 // auto refresh while the page is visible and in use

@@ -2,6 +2,19 @@ RSC LINEUPS & TRYOUTS - CHANGE LOG
 What changed, in plain language. Newest first.
 
 ======================================================================
+v2.7  NEW LOOK (MATCHES RSCNA.COM), SAFER CLEAR BUTTONS, NEXT-GAME MARKER  (12/14/2026)
+======================================================================
+- New look to match rscna.com: dark charcoal with the amber accent, the Inter font, rounded cards. Dark is now the
+  default; Light and Auto are still in the menu under your Discord name.
+- Show MMR moved above the results. With it off, players see names only (no MMR numbers, no green/red marks) and a
+  badge says so. Copy for Discord leaves the numbers and marks out as well.
+- Clear players / Clear results / Clear played now show an Undo for 12 seconds (Ctrl+Z works too). A new Start over
+  button in the menu under your Discord name clears both tabs, also with Undo.
+- Clicking the logo no longer wipes your saved setup.
+- Tryouts: shows "Next: game N of M", highlights the next game, greys out the losing team of played games, and has
+  bigger Blue won / Orange won buttons side by side. Your place on the page stays put after each click.
+
+======================================================================
 v2.6  SHEETS TAB, NO PASSCODE, FASTER LOADING  (12/14/2026)
 ======================================================================
 - New Sheets tab (Admins only): paste the new Contracts and Tier Maker sheet links, click Check to see what

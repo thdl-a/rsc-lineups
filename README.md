@@ -39,7 +39,7 @@ It replaces the "RSC Lineups & Tryouts" Google Sheet template. There are no copi
 - A player's MMR is their **base MMR**.
 - A player from a **lower tier** (base below the selected tier's min) counts at the tier's **promoted MMR**, shaded amber. Promoted MMR is the highest Effective MMR among players in that tier's second-to-last Keeper round. If there is none, the tier min is used.
 - Players already in the tier keep their own MMR.
-- **Show MMR** off hides every MMR number (useful when screen-sharing with players).
+- **Show MMR** (the switch above the results) off hides every MMR number and the green/red fits marks, so a player sees names only. Use it when you are testing roster moves you don't want players to read into. A badge says "MMR hidden: names only" while it is off, and Copy for Discord leaves the numbers and marks out too.
 
 ### Saving and sharing
 - Your setup saves automatically in your browser.
@@ -50,11 +50,11 @@ It replaces the "RSC Lineups & Tryouts" Google Sheet template. There are no copi
 - Type in a player slot to filter, then click or press Enter (arrow keys and Esc work too).
 - Each row shows the player's name and **tier** (Contracts column J). Tier Maker has no tier column, so it shows names only.
 - In the Players box, each player has **Base** (true MMR) and **Eff.** (the MMR they count at if promoted into the selected tier; blank if not promoted) beside Played (Lineups) or W–L (Tryouts).
-- Show MMR off hides the numbers.
+- Show MMR off hides the numbers (and the Base / Eff. columns).
 - **Only show players of the selected tier and below** (Settings, Lineups and Tryouts; Contracts source only): with a tier selected, the list offers only that tier and the tiers under it. Players with no tier listed come last. Turning it on, or changing the tier, takes any entered players above that tier out of their slots (a message names them). Your choice is remembered in your browser and is not part of shared links.
 
 ### Theme
-- Click your Discord username (top right) and choose **Auto** (follows your device), **Light** or **Dark**. It is remembered per browser.
+- Click your Discord username (top right) and choose **Dark** (the default, like rscna.com), **Light** or **Auto** (follows your device). It is remembered per browser.
 
 ### Header
 - The title shows the current season, e.g. **• S28**. It comes from the title of the Contracts sheet (`CONTRACTS_ID`), e.g. "S28 RSC 3s Contracts". Only if that title has no season does it fall back to the Draft Board Analyzer's season (its public `?action=season`).
@@ -127,7 +127,7 @@ The data is invented: fake players with made-up MMRs across all 10 tiers. It is 
 
 ## Files
 
-- `public/index.html`: the web app; `public/rsc-logo.png`: the logo; `public/demo-data*.json`: demo data
+- `public/index.html`: the web app; `public/rsc-logo.png`: the logo; `public/fonts/`: the Inter font (self-hosted, the security policy allows no outside fonts); `public/demo-data*.json`: demo data
 - `worker.js`, `wrangler.jsonc`: the Cloudflare Worker and its config
 - `Code.gs`: the Apps Script data endpoint (paste into script.google.com)
 - `scripts/make-demo-data.mjs`: demo data generator
