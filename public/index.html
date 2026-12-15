@@ -485,6 +485,7 @@ function cacheLoad(src){
 }
 function cacheDrop(src){ try { localStorage.removeItem(CACHE_KEY+src); } catch(e) {} }
 var staleTries = {c:0, tm:0};
+var loadErr = '';   // why the player data could not be loaded (escaped HTML) while there is none on screen; render() shows it
 function load(src, force){
   if (loading[src]) return;
   if (src==='tm' && !TM_ROLE) return;
@@ -493,7 +494,7 @@ function load(src, force){
   (DEMO ? demoFetch(src) : fetch(apiUrl(src, force), {cache:'no-store'}).then(function(r){ xc = r.headers.get('X-Cache') || ''; return apiText(r); })).then(function(text){
     loading[src] = false; setBusy();
     var raw; try { raw = JSON.parse(text); } catch(e) { throw new Error('Unexpected reply from the data endpoint'); }
-    if (raw.error==='no_season') { goOff(); return; }
+    if (raw.error==='no_season') { if (src==='c') loadErr = ''; goOff(); return; }
     if (raw.error) {
       if (src==='tm') {
         DATA.tm = null;
@@ -507,7 +508,7 @@ function load(src, force){
     if (OFF) setOff(false);
     if (!raw.stale) cacheSave(src, raw);
     if (src==='tm') { tmMsg=''; }
-    if (src==='c') lastLoad = Date.now();
+    if (src==='c') { lastLoad = Date.now(); loadErr = ''; }
     // The server answered with an older copy while it reads a fresh one behind: ask again shortly (at most twice).
     if (xc==='STALE' && staleTries[src] < 2) { staleTries[src]++; setTimeout(function(){ load(src); }, 6000); }
     else if (xc!=='STALE') staleTries[src] = 0;
@@ -517,7 +518,7 @@ function load(src, force){
     var msg = esc(err && err.message || err);
     if (err && err.auth) msg += ' '+signInLink()+'.';
     if (src==='tm') { tmMsg = err && err.auth ? 'Your sign-in has expired. Reload the page.' : 'Could not reach the Tier Maker data: '+(err && err.message || err); render(); return; }
-    if (!DATA.c) $('view').innerHTML = '<div class="banner bad">Could not load player data: '+msg+'. Try Refresh in a minute.</div>';
+    if (!DATA.c) { loadErr = msg; render(); }
     else { $('checks').className=''; $('checks').innerHTML = '<div class="banner bad">Refresh failed: '+msg+'. Showing data from '+timeStr(DATA.c.builtAt)+'.</div>'; }
   });
 }
@@ -587,10 +588,14 @@ function renderChecks(){
 }
 function renderTabs(){ $('tabs').innerHTML = tabList().map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join(''); }
 function render(){
-  if (!DATA.c && !OFF) return;
+  // With no player data the Sheets tab still draws (with the load error above it): that is where an Admin
+  // points the site at a sheet it can read again.
+  var sheets = S.tab==='S' && IS_ADMIN;
+  var failed = !DATA.c && loadErr ? '<div class="banner bad">Could not load player data: '+loadErr+'. Try Refresh in a minute.</div>' : '';
+  if (!DATA.c && !OFF && !sheets && !failed) return;
   // keep keyboard focus on the same field after re-rendering
   var ae = document.activeElement, sel = null;
-  if (S.tab==='S' && IS_ADMIN && ae && ae.dataset && ae.dataset.sh) return;   // do not rebuild the page under someone who is typing a link
+  if (sheets && ae && ae.dataset && ae.dataset.sh) return;   // do not rebuild the page under someone who is typing a link
   if (ae && ae.dataset && $('view').contains(ae)) {
     if (ae.dataset.sh) sel = '[data-sh="'+ae.dataset.sh+'"]';
     else if (ae.dataset.slot) sel = '[data-tabk="'+ae.dataset.tabk+'"][data-slot="'+ae.dataset.slot+'"]';
@@ -598,7 +603,7 @@ function render(){
     else if (ae.dataset.win) sel = '[data-win="'+ae.dataset.win+'"][data-side="'+ae.dataset.side+'"]';
     else if (ae.dataset.act) sel = '[data-act="'+ae.dataset.act+'"]';
   }
-  $('view').innerHTML = S.tab==='S' && IS_ADMIN ? renderSheets() : !DATA.c ? renderOff() : S.tab==='T' ? renderT() : renderL();
+  $('view').innerHTML = sheets ? failed + renderSheets() : failed || (!DATA.c ? renderOff() : S.tab==='T' ? renderT() : renderL());
   if (sel) { var n = document.querySelector(sel); if (n) n.focus(); }
   persist();
 }

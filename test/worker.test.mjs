@@ -1041,7 +1041,7 @@ test('a copy in KV answers at once when this server has none that is fresh (and 
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(300000);                                              // 5 minutes later: stale, but kept (15 min)
   const kvCopy = JSON.stringify(dataBody('tm', 'FROM_KV'));
-  const kv = { get: async () => ({ body: kvCopy, at: Date.now() - 1000 }), put: async () => {}, delete: async () => {} };
+  const kv = { get: async (k) => (k.startsWith('data:') ? { body: kvCopy, at: Date.now() - 1000 } : null), put: async () => {}, delete: async () => {} };
   const e2 = Object.assign({}, env, { DATA_KV: kv });
   calls.length = 0;
   const c = ctx();
@@ -1050,4 +1050,48 @@ test('a copy in KV answers at once when this server has none that is fresh (and 
   assert.equal(res.headers.get('X-Cache'), 'HIT');
   assert.equal((await res.json()).season, 'FROM_KV');
   assert.equal(gasCalls().length, 0);                                      // nobody waited for Apps Script
+});
+
+test('a read of the old sheets that lands after a save never comes back (not in KV, memory, or on other servers)', { skip: !ADMIN_SHEETS || !WARM_DATA }, async (t) => {
+  const store = new Map();
+  const kv = { get: async (k) => (store.has(k) ? JSON.parse(store.get(k)) : null), put: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); } };
+  const e2 = Object.assign({}, env, { DATA_KV: kv });
+  const admin = await session({ roles: [ADMIN_ID] }, { username: 'boss' });
+  const mg = await session({ roles: ['TM1'] });
+  const req = async (path, opts) => { const c = ctx(); const r = await worker.fetch(new Request(ORIGIN + path, opts), e2, c); await c.done(); return r; };
+  const kvSeason = (ck) => JSON.parse(JSON.parse(store.get('data:' + ck)).body).season;
+  let season = 'S28';
+  const held = [];
+  scene = { gas: (url, init) => {
+    if (init && init.method === 'POST') {
+      const b = JSON.parse(init.body);
+      if (b.action === 'setsheets') season = 'S29';
+      return j({ ok: true, saved: b.action === 'setsheets', checked: {} });
+    }
+    const res = j(dataBody(new URL(url).searchParams.get('src') === 'tm' ? 'tm' : 'c', season));
+    return season === 'S28' ? new Promise((ok) => held.push(() => ok(res))) : res;   // the old sheets answer slowly
+  } };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const slow = cron(e2);                                                   // the cron starts reading the old sheets ...
+  for (let i = 0; held.length < 2 && i < 200; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(held.length, 2);
+  t.mock.timers.tick(2000);
+  const saved = await req('/api/sheets', { method: 'POST', headers: { Cookie: admin, Origin: ORIGIN }, body: JSON.stringify({ save: true, contracts: 'AAA' }) });
+  assert.equal((await saved.json()).saved, true);
+  assert.equal(kvSeason('c'), 'S29');                                      // ... an Admin saves new sheets, which are stored at once ...
+  t.mock.timers.tick(2000);
+  held.forEach((f) => f());
+  await slow;                                                              // ... and then the old read lands
+  assert.equal(kvSeason('c'), 'S29');
+  assert.equal(kvSeason('tm'), 'S29');
+  assert.equal((await (await req('/api/data', { headers: { Cookie: mg } })).json()).season, 'S29');
+
+  // Another server purges (a later save) while a copy read just before it sits in KV and in this server's memory:
+  // once this server sees the purge time, neither copy is used and the sheets are read again.
+  t.mock.timers.tick(10000);
+  store.set('data:c', JSON.stringify({ body: JSON.stringify(dataBody('c', 'S29')), at: Date.now() - 1000 }));
+  store.set('datapurged', JSON.stringify({ at: Date.now() }));
+  season = 'S30';
+  const r2 = await req('/api/data', { headers: { Cookie: mg } });
+  assert.equal((await r2.json()).season, 'S30');
 });

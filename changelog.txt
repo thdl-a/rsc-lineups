@@ -10,6 +10,10 @@ v2.8  "NO SEASON YET" SWITCH FOR ADMINS  (12/14/2026)
 - The RSC logo is now the browser tab icon.
 - The browser tab title now carries the season too (for example "RSC Lineups & Tryouts • Season 27").
 - Asks once before switching off. Takes effect for everyone within about a minute. Worker only: no Apps Script change.
+- Fix: the Sheets tab now opens even when the player data cannot be loaded (the load error shows above it), so an
+  Admin can paste a working sheet link from the site.
+- Fix: after "Save and switch" or a season switch, a slow read of the old sheets that finished after the save could
+  put last season's data back. Copies read before a save are now refused on every server.
 
 ======================================================================
 v2.7  NEW LOOK (MATCHES RSCNA.COM), SAFER CLEAR BUTTONS, NEXT-GAME MARKER  (12/14/2026)

@@ -358,6 +358,21 @@ const dataFreshMs = () => (APP.dataCacheSeconds || 60) * 1000;
 const keepMs = () => Math.max(dataFreshMs(), (APP.staleSeconds || 0) * 1000);   // how long a copy is kept at all
 const refreshWaitMs = () => APP.refreshWaitMs || REFRESH_WAIT_MS;
 const DATA_KEYS = ['c', 'tm'];
+// When the stored copies were last purged (ms; 0 = never). Read from KV at most every few seconds per server, like the
+// season switch. KV takes up to about a minute to reach every server, so other servers stop using old copies within that.
+const PURGE_KEY = 'datapurged';
+let purgeMem = { at: 0, v: 0 };   // {at: when KV was read, v: purge time}
+async function purgedAt(env) {
+  const now = Date.now();
+  if (!env || !env.DATA_KV || now - purgeMem.at < 5000) return purgeMem.v;
+  let v = purgeMem.v;   // a KV hiccup keeps the last known time; it never moves back
+  try {
+    const o = await env.DATA_KV.get(PURGE_KEY, { type: 'json' });
+    v = Math.max(v, Number(o && o.at) || 0);
+  } catch (e) { /* see above */ }
+  purgeMem = { at: now, v };
+  return v;
+}
 
 async function apiData(request, env, url, ctx, user) {
   if (request.method !== 'GET') return json({ error: 'method' }, 405);
@@ -481,9 +496,13 @@ async function apiSheets(request, env, url, ctx, user) {
   return dataResponse(r.text, 'SHEETS');
 }
 
-// Forget every stored copy of the sheet data (after the sheets were changed). Other servers' in-memory copies expire
-// within dataCacheSeconds, and a newer copy in KV always beats an older one.
+// Forget every stored copy of the sheet data (after the sheets were changed or the season was switched). The time of
+// the purge is kept in KV: a copy whose read started before it is refused when stored and when read (see purgedAt), so
+// a slow read of the old sheets that lands after the purge cannot bring them back on this server or any other.
 async function purgeData(env, url) {
+  const t = Date.now();
+  purgeMem = { at: t, v: Math.max(t, purgeMem.v) };
+  try { if (env.DATA_KV) await env.DATA_KV.put(PURGE_KEY, JSON.stringify({ at: t }), { expirationTtl: 172800 }); } catch (e) { /* this server still knows; KV copies expire anyway */ }
   for (const ck of DATA_KEYS) {
     delete memCache[ck];
     try { await caches.default.delete(new Request(url.origin + CACHE_PATH + '/' + ck)); } catch (e) { /* see cacheGet */ }
@@ -594,13 +613,16 @@ async function callGas(env, query, init, timeoutMs) {
 
 // The newest shared copy this isolate can see, {body, at}, or null (none, or older than keepMs()).
 // at = when the read of that copy started. Looks in memory, then the Cache API (only works on custom domains), then KV.
+// A copy read before the last purge (old sheets) is never used.
 async function cacheGet(env, url, ck) {
   ck = ck || 'c';
   const now = Date.now();
-  const mem = memCache[ck];
+  const cut = await purgedAt(env);
+  let mem = memCache[ck];
+  if (mem && mem.at < cut) { delete memCache[ck]; mem = null; }
   if (mem && now - mem.at < dataFreshMs()) return mem;
   let best = mem || null;
-  const take = (c) => { if (c && (!best || c.at > best.at)) { best = c; memCache[ck] = c; } };
+  const take = (c) => { if (c && c.at >= cut && (!best || c.at > best.at)) { best = c; memCache[ck] = c; } };
   try {
     const r = await caches.default.match(new Request(url.origin + CACHE_PATH + '/' + ck));
     if (r) take({ body: await r.text(), at: Number(r.headers.get('X-Stored-At')) || 0 });
@@ -610,11 +632,12 @@ async function cacheGet(env, url, ck) {
 }
 
 // at = when the read started (default: now). A read that started before the copy already here (e.g. one stored right
-// after a save) is older and is dropped. toKv: also store it in KV (only the cron and a sheet change do; free KV allows
-// 1,000 writes a day).
+// after a save) is older and is dropped, and so is one that started before the last purge (it may hold the old sheets).
+// toKv: also store it in KV (only the cron and a sheet change do; free KV allows 1,000 writes a day).
 async function cachePut(env, url, body, at, ck, toKv) {
   ck = ck || 'c';
   at = at || Date.now();
+  if (at < await purgedAt(env)) return;
   const mem = memCache[ck];
   if (!(mem && mem.at > at)) {
     memCache[ck] = { body, at };
@@ -636,8 +659,11 @@ async function kvGet(env, ck) {
     return v && typeof v.body === 'string' && Number(v.at) > 0 ? { body: v.body, at: Number(v.at) } : null;
   } catch (e) { return null; }
 }
+// Never replaces a copy in KV whose read started later (as far as this server can see it).
 async function kvPut(env, ck, body, at) {
   if (!env || !env.DATA_KV) return;
+  const cur = await kvGet(env, ck);
+  if (cur && cur.at > at) return;
   try { await env.DATA_KV.put('data:' + ck, JSON.stringify({ body, at }), { expirationTtl: 86400 }); } catch (e) { /* the next run tries again */ }
 }
 
