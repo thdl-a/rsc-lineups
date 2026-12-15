@@ -325,6 +325,33 @@ async function readSession(request, env) {
 }
 
 // ---- /api/data, /api/post ----------------------------------------------------
+// "Season off": an Admin switch (Sheets tab) kept in KV. While it is on, /api/data answers {error:'no_season'} and the cron
+// stops reading the sheets, so nothing from the finished season is shown. Saving new sheets switches it off again.
+const SEASON_OFF_KEY = 'seasonoff';
+const SEASON_OFF_MSG = 'No season yet. Lineups & Tryouts is paused until the new season starts.';
+let offMem = null;     // {at, v}: the last answer, kept for a few seconds so a busy site does not read KV on every request
+async function getSeasonOff(env) {
+  const now = Date.now();
+  if (offMem && now - offMem.at < 5000) return offMem.v;
+  let v = offMem ? offMem.v : null;   // a KV hiccup keeps the last known answer
+  try {
+    if (env.DATA_KV) {
+      const o = await env.DATA_KV.get(SEASON_OFF_KEY, { type: 'json' });
+      v = o && o.on === true ? { on: true, by: String(o.by || ''), at: Number(o.at) || 0 } : null;
+    }
+  } catch (e) { /* see above */ }
+  offMem = { at: now, v };
+  return v;
+}
+async function setSeasonOff(env, on, by) {
+  const v = on ? { on: true, by: String(by || '').slice(0, 80), at: Date.now() } : null;
+  if (env.DATA_KV) {
+    if (v) await env.DATA_KV.put(SEASON_OFF_KEY, JSON.stringify(v)); else await env.DATA_KV.delete(SEASON_OFF_KEY);
+  }
+  offMem = { at: Date.now(), v };
+  return v;
+}
+
 const memCache = {};  // per-isolate copies in front of KV and the Cache API: {c|tm: {body, at}}
 const refreshing = {}; // when this isolate's background refresh of /api/data started, per copy (absent = none running)
 const dataFreshMs = () => (APP.dataCacheSeconds || 60) * 1000;
@@ -335,6 +362,7 @@ const DATA_KEYS = ['c', 'tm'];
 async function apiData(request, env, url, ctx, user) {
   if (request.method !== 'GET') return json({ error: 'method' }, 405);
   if (!env.GAS_URL || !env.GAS_SECRET) return json({ error: 'server', message: 'The data endpoint is not set up (GAS_URL / GAS_SECRET).' }, 503);
+  if (await getSeasonOff(env)) return dataResponse(JSON.stringify({ error: 'no_season', message: SEASON_OFF_MSG }), 'OFF');
   const fwd = new URLSearchParams({ action: 'data' });
   for (const k of APP.passParams) {
     const v = url.searchParams.get(k);
@@ -392,6 +420,7 @@ async function refreshBehind(env, url, fwd, ctx, waitMs, ck) {
 // server, finds them. So the first visitor after a quiet period gets a stored copy at once instead of waiting for a read.
 async function warmData(env) {
   if (!env.GAS_URL || !env.GAS_SECRET) return 'off';
+  if (await getSeasonOff(env)) return 'season off';
   // Both sheets are read at the same time (one slow read no longer holds up the other).
   const out = await Promise.all(DATA_KEYS.map(async (ck) => {
     const q = new URLSearchParams({ action: 'data', key: env.GAS_SECRET });
@@ -414,6 +443,9 @@ async function apiSheets(request, env, url, ctx, user) {
   if (request.method === 'GET') {
     const r = await callGas(env, '?' + new URLSearchParams({ action: 'sheets', key: env.GAS_SECRET }), null, GAS_TIMEOUT_MS);
     if (r.fail) return json({ error: 'upstream', message: r.fail }, 502);
+    let o0 = null;
+    try { o0 = JSON.parse(r.text); } catch (e) { /* passed on as is */ }
+    if (o0 && typeof o0 === 'object' && !Array.isArray(o0)) { o0.seasonOff = (await getSeasonOff(env)) || { on: false }; return dataResponse(JSON.stringify(o0), 'SHEETS'); }
     return dataResponse(r.text, 'SHEETS');
   }
   if (request.method !== 'POST') return json({ error: 'method' }, 405);
@@ -423,6 +455,14 @@ async function apiSheets(request, env, url, ctx, user) {
   let body;
   try { body = JSON.parse(text); } catch (e) { body = null; }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'bad_request', message: 'Bad request.' }, 400);
+  // The season switch: handled here, no Apps Script call. Turning it off again starts reading the sheets at once.
+  if (typeof body.seasonOff === 'boolean') {
+    let v;
+    try { v = await setSeasonOff(env, body.seasonOff, user.u); } catch (e) { return json({ error: 'server', message: 'Could not save the switch. Try again.' }, 500); }
+    await purgeData(env, url);
+    if (!v) ctx.waitUntil(warmData(env).catch(() => { /* the next visitor reads the sheets instead */ }));
+    return json({ ok: true, seasonOff: v || { on: false } });
+  }
   const field = (v) => (typeof v === 'string' ? v.trim().slice(0, 300) : '');
   const save = body.save === true;
   const r = await callGas(env, '?key=' + encodeURIComponent(env.GAS_SECRET), {
@@ -434,6 +474,7 @@ async function apiSheets(request, env, url, ctx, user) {
   let o = null;
   try { o = JSON.parse(r.text); } catch (e) { /* passed on as is */ }
   if (o && o.saved === true) {
+    try { await setSeasonOff(env, false); } catch (e) { /* the switch stays as it was */ }   // new sheets mean the new season has started
     await purgeData(env, url);
     ctx.waitUntil(warmData(env).catch(() => { /* the next visitor reads the new sheets instead */ }));
   }

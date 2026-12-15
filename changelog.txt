@@ -2,6 +2,15 @@ RSC LINEUPS & TRYOUTS - CHANGE LOG
 What changed, in plain language. Newest first.
 
 ======================================================================
+v2.8  "NO SEASON YET" SWITCH FOR ADMINS  (12/14/2026)
+======================================================================
+- New Season box in the Sheets tab (Admins only). Switch the season off between seasons: members then see a
+  "No season yet" page instead of last season's data, and nothing from the old sheets is shown or kept in their
+  browsers. Switch it back on there, or just save the new season's sheets (that switches it on by itself).
+- The browser tab title now carries the season too (for example "RSC Lineups & Tryouts • Season 27").
+- Asks once before switching off. Takes effect for everyone within about a minute. Worker only: no Apps Script change.
+
+======================================================================
 v2.7  NEW LOOK (MATCHES RSCNA.COM), SAFER CLEAR BUTTONS, NEXT-GAME MARKER  (12/14/2026)
 ======================================================================
 - New look to match rscna.com: dark charcoal with the amber accent, the Inter font, rounded cards. Dark is now the

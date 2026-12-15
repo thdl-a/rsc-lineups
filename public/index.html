@@ -461,8 +461,24 @@ function demoFetch(src){
 // The last data is kept in this browser and shown at once on the next visit, while a fresh copy is fetched. The Tier
 // Maker copy is kept only for management roles and is removed on sign-out and when the role is gone.
 function cacheSave(src, raw){ if (DEMO) return; try { localStorage.setItem(CACHE_KEY+src, JSON.stringify(raw)); } catch(e) {} }
+// "No season yet": an Admin can switch the season off (Sheets tab). The server then answers no_season, and this browser
+// remembers it so the next visit shows the notice at once instead of the old season's saved copy.
+var OFF = false;
+try { OFF = !DEMO && localStorage.getItem('rsclt_off') === '1'; } catch(e) {}
+function setOff(on){ OFF = on; try { if (on) localStorage.setItem('rsclt_off','1'); else localStorage.removeItem('rsclt_off'); } catch(e) {} }
+function goOff(){
+  setOff(true); DATA.c = null; DATA.tm = null; cacheDrop('c'); cacheDrop('tm');
+  lastLoad = Date.now();   // keep the 5-minute re-check going, so the page notices when the season is switched back on
+  var pill = $('statusPill'); pill.className = 'pill warn'; pill.textContent = 'Season off';
+  $('season').textContent = ''; $('updated').textContent = ''; document.title = 'RSC Lineups & Tryouts';
+  renderChecks(); renderTabs(); render();
+}
+function renderOff(){
+  return '<div class="box offnote"><h2>No season yet</h2><p style="margin:0 0 8px">Lineups &amp; Tryouts is paused until the new season starts. Check back once the new season\'s sheets are in.</p>'+
+    (IS_ADMIN ? '<p class="note" style="margin:0">You are an Admin: open the Sheets tab to save the new season\'s sheets, or to switch the season back on.</p>' : '')+'</div>';
+}
 function cacheLoad(src){
-  if (DEMO) return null;
+  if (DEMO || OFF) return null;
   try { var r = JSON.parse(localStorage.getItem(CACHE_KEY+src) || 'null'); if (r && Array.isArray(r.tiers) && Array.isArray(r.players) && Date.now()-r.builtAt < 7*86400000) return r; } catch(e) {}
   return null;
 }
@@ -476,6 +492,7 @@ function load(src, force){
   (DEMO ? demoFetch(src) : fetch(apiUrl(src, force), {cache:'no-store'}).then(function(r){ xc = r.headers.get('X-Cache') || ''; return apiText(r); })).then(function(text){
     loading[src] = false; setBusy();
     var raw; try { raw = JSON.parse(text); } catch(e) { throw new Error('Unexpected reply from the data endpoint'); }
+    if (raw.error==='no_season') { goOff(); return; }
     if (raw.error) {
       if (src==='tm') {
         DATA.tm = null;
@@ -486,6 +503,7 @@ function load(src, force){
       throw new Error(raw.message || raw.error);
     }
     DATA[src] = index(raw);
+    if (OFF) setOff(false);
     if (!raw.stale) cacheSave(src, raw);
     if (src==='tm') { tmMsg=''; }
     if (src==='c') lastLoad = Date.now();
@@ -548,6 +566,7 @@ function renderHeader(){
   else { pill.className='pill ok'; pill.textContent=d.players.length+' players'; }
   var sea = newestSeason([d.season, DATA.tm && DATA.tm.season]) || DBA_SEASON;
   $('season').textContent = sea ? seasonLabel(sea) : '';
+  document.title = 'RSC Lineups & Tryouts' + (sea ? ' • '+seasonLabel(sea) : '');
   $('updated').textContent = 'Data as of '+timeStr(d.builtAt);
   renderChecks();
 }
@@ -567,7 +586,7 @@ function renderChecks(){
 }
 function renderTabs(){ $('tabs').innerHTML = tabList().map(function(t){ return '<button data-tab="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'">'+t[1]+'</button>'; }).join(''); }
 function render(){
-  if (!DATA.c) return;
+  if (!DATA.c && !OFF) return;
   // keep keyboard focus on the same field after re-rendering
   var ae = document.activeElement, sel = null;
   if (S.tab==='S' && IS_ADMIN && ae && ae.dataset && ae.dataset.sh) return;   // do not rebuild the page under someone who is typing a link
@@ -578,7 +597,7 @@ function render(){
     else if (ae.dataset.win) sel = '[data-win="'+ae.dataset.win+'"][data-side="'+ae.dataset.side+'"]';
     else if (ae.dataset.act) sel = '[data-act="'+ae.dataset.act+'"]';
   }
-  $('view').innerHTML = S.tab==='S' && IS_ADMIN ? renderSheets() : S.tab==='T' ? renderT() : renderL();
+  $('view').innerHTML = S.tab==='S' && IS_ADMIN ? renderSheets() : !DATA.c ? renderOff() : S.tab==='T' ? renderT() : renderL();
   if (sel) { var n = document.querySelector(sel); if (n) n.focus(); }
   persist();
 }
@@ -899,7 +918,7 @@ document.addEventListener('scroll', function(e){ if (!sug.el || e.target===sug.e
 // ---------- Sheets tab (Admins only) ----------
 // Which spreadsheets the site reads. Everything is checked on the server before it changes anything; Save is only
 // possible after a successful Check of exactly what is in the two fields.
-var SH = {info:null, loading:false, err:'', cIn:'', tIn:'', busy:'', res:null, resErr:'', checked:'', done:''};
+var SH = {info:null, loading:false, err:'', cIn:'', tIn:'', busy:'', res:null, resErr:'', checked:'', done:'', ask:false};
 function shKey(){ return SH.cIn.trim()+'|'+SH.tIn.trim(); }
 function shRead(r){
   return r.text().then(function(t){
@@ -938,6 +957,17 @@ function shSend(save){
       render();
     }).catch(function(e){ SH.busy = ''; SH.resErr = (e && e.message) || 'Could not reach the server'; render(); });
 }
+function shSeason(on){
+  if (SH.busy || DEMO) return;
+  SH.busy = 'season'; SH.ask = false; SH.resErr = ''; render();
+  fetch('/api/sheets', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({seasonOff: !!on})})
+    .then(shRead).then(function(o){
+      SH.busy = '';
+      if (o.error) SH.resErr = o.message || o.error;
+      else { if (SH.info) SH.info.seasonOff = o.seasonOff; SH.done = on ? 'Season switched off. Members now see "No season yet".' : 'Season switched on. The site reads the sheets again.'; load('c', true); if (TM_ROLE) load('tm', true); }
+      render();
+    }).catch(function(e){ SH.busy = ''; SH.resErr = (e && e.message) || 'Could not reach the server'; render(); });
+}
 function shInfoRow(label, s){
   if (!s) return '';
   if (!s.ok) return '<div style="margin-bottom:6px"><b>'+esc(label)+'</b>: <span style="color:var(--bad)">'+esc(s.error || 'Not available')+'</span></div>';
@@ -952,7 +982,18 @@ function renderSheets(){
     h += shInfoRow('Contracts', SH.info.contracts) + shInfoRow('Tier Maker', SH.info.tierMaker);
     if (SH.info.at) h += '<div class="note">Last changed '+esc(new Date(SH.info.at).toLocaleString())+(SH.info.by ? ' by '+esc(SH.info.by) : '')+'.</div>';
   }
-  h += '<div class="row" style="margin-top:8px"><button data-act="shReload"'+(SH.loading?' disabled':'')+'>Reload</button></div></div></div><div>';
+  h += '<div class="row" style="margin-top:8px"><button data-act="shReload"'+(SH.loading?' disabled':'')+'>Reload</button></div></div>';
+  if (SH.info && SH.info.seasonOff) {
+    var so = SH.info.seasonOff.on === true;
+    h += '<div class="box"><h2>Season</h2>'+
+      '<div style="margin-bottom:8px">'+(so ? '<span class="hiddenbadge" role="status">Season off: members see &ldquo;No season yet&rdquo;</span>' : 'Season is <b>on</b>. Members see the lineups and tryouts.')+'</div>'+
+      (so && SH.info.seasonOff.at ? '<div class="note" style="margin-bottom:8px">Switched off '+esc(new Date(SH.info.seasonOff.at).toLocaleString())+(SH.info.seasonOff.by ? ' by '+esc(SH.info.seasonOff.by) : '')+'.</div>' : '')+
+      (SH.ask ? '<div class="banner warn" style="margin:0 0 8px">Hide all data from every member until the new season starts?</div>'+
+        '<div class="row"><button class="primary" data-act="shOffYes"'+(SH.busy?' disabled':'')+'>Yes, switch the season off</button><button data-act="shOffNo">Cancel</button></div>'
+       : '<div class="row"><button'+(so?' class="primary" data-act="shOn"':' data-act="shOff"')+(SH.busy?' disabled':'')+'>'+(so?'Switch the season on':'Switch the season off')+'</button></div>')+
+      '<div class="note" style="margin-top:8px">Saving new sheets below also switches the season on. Changes reach everyone within about a minute.</div></div>';
+  }
+  h += '</div><div>';
   var key = shKey(), any = !!(SH.cIn.trim() || SH.tIn.trim()), canSave = SH.checked && SH.checked===key && !SH.busy;
   h += '<div class="box"><h2>Change sheets</h2>'+
     '<div class="note" style="margin-bottom:8px">Paste a Google Sheets link (or its ID). Leave a field empty to keep the sheet now in use. The sheet must be shared with the Google account that owns the Apps Script. Check reads it first; nothing changes until you Save.</div>'+
@@ -1040,6 +1081,10 @@ document.addEventListener('click', function(e){
   else if (a==='shCheck') shSend(false);
   else if (a==='shSave') shSend(true);
   else if (a==='shReload') { SH.info = null; shLoad(); }
+  else if (a==='shOff') { SH.ask = true; render(); var y = document.querySelector('[data-act="shOffYes"]'); if (y) y.focus(); }
+  else if (a==='shOffNo') { SH.ask = false; render(); var b0 = document.querySelector('[data-act="shOff"]'); if (b0) b0.focus(); }
+  else if (a==='shOffYes') shSeason(true);
+  else if (a==='shOn') shSeason(false);
 
 });
 
@@ -1064,6 +1109,7 @@ document.addEventListener('visibilitychange', function(){
 applyTheme();
 if (DEMO) $('who').innerHTML = '<span class="demo-badge" title="Invented data. Nothing is sent anywhere.">Demo – sample data</span>';
 renderTabs();
+if (OFF) render();   // this browser was told "no season yet": show that at once
 // Show the last data at once (if this browser has it) while a fresh copy is fetched.
 (function(){
   var c = cacheLoad('c');

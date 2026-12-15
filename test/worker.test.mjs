@@ -963,6 +963,49 @@ test('/api/sheets: Admins only; the browser cannot choose the action; saving ret
   assert.equal(afterTm.season, 'S29');
 });
 
+test('season switch: Admin only; while on, /api/data says no_season and the cron reads nothing; saving new sheets turns it off', { skip: !ADMIN_SHEETS }, async () => {
+  const store = new Map();
+  env.DATA_KV = { get: async (k) => (store.has(k) ? JSON.parse(store.get(k)) : null), put: async (k, v) => { store.set(k, v); }, delete: async (k) => { store.delete(k); } };
+  try {
+    const mgmt = await session({ roles: ['TM1'] });
+    const admin = await session({ roles: [ADMIN_ID] }, { username: 'boss' });
+    const mg = await session({ roles: ['TM1'] });
+    scene = { gas: (url, init) => {
+      if (init && init.method === 'POST') return j({ ok: true, saved: JSON.parse(init.body).action === 'setsheets', checked: {} });
+      const q = new URL(url).searchParams;
+      if (q.get('action') === 'sheets') return j({ ok: true, contracts: { ok: true, name: 'S27' }, tierMaker: { ok: true } });
+      return j(dataBody(q.get('src') === 'tm' ? 'tm' : 'c', 'S27'));
+    } };
+    const post = (cookie, body) => go('/api/sheets', { method: 'POST', headers: { Cookie: cookie, Origin: ORIGIN }, body: JSON.stringify(body) });
+    assert.equal((await post(mgmt, { seasonOff: true })).status, 403);                    // not an Admin
+    assert.equal(store.has('seasonoff'), false);
+
+    assert.equal((await (await go('/api/data?force=1', { headers: { Cookie: mg } })).json()).season, 'S27');   // season on: data as usual (force: skips a copy an earlier test left)
+    const on = await post(admin, { seasonOff: true });
+    assert.equal((await on.json()).seasonOff.on, true);
+    assert.equal(JSON.parse(store.get('seasonoff')).by, 'boss');
+    const off = await go('/api/data', { headers: { Cookie: mg } });
+    assert.equal((await off.json()).error, 'no_season');
+    assert.equal(off.headers.get('X-Cache'), 'OFF');
+    assert.equal((await (await go('/api/data?src=tm', { headers: { Cookie: mg } })).json()).error, 'no_season');
+    calls.length = 0;
+    await cron(env);
+    assert.equal(gasCalls().length, 0);                                                    // nothing is read while it is off
+    assert.equal((await (await go('/api/sheets', { headers: { Cookie: admin } })).json()).seasonOff.on, true);   // the Sheets tab can show it
+
+    const saved = await post(admin, { save: true, contracts: 'AAA' });                     // new sheets = new season
+    assert.equal((await saved.json()).saved, true);
+    assert.equal(store.has('seasonoff'), false);
+    assert.equal((await (await go('/api/data?force=1', { headers: { Cookie: mg } })).json()).season, 'S27');
+
+    await post(admin, { seasonOff: true });                                                // and switching it off by hand
+    assert.equal((await (await post(admin, { seasonOff: false })).json()).seasonOff.on, false);
+    assert.equal((await (await go('/api/data?force=1', { headers: { Cookie: mg } })).json()).season, 'S27');
+  } finally {
+    delete env.DATA_KV;
+  }
+});
+
 test('/api/sheets does not exist when adminSheets is off', { skip: ADMIN_SHEETS }, async () => {
   const c = await session({ roles: ['R2'] });
   assert.equal((await go('/api/sheets', { headers: { Cookie: c } })).status, 404);
