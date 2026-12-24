@@ -53,6 +53,6 @@ When the API pushes renamed franchises (the Franchises tab of the contracts shee
 | Lineups header shows the old season | The Contracts sheet's title (`CONTRACTS_ID`) still says the old season: rename it or point `CONTRACTS_ID` at the new sheet. |
 | Trade Hub header shows the old season | `Import!B1` still points at the old file, or fill `Import!B3`. |
 | DBA data empty or `#REF!` | Click **Allow access** on Picks Data, Tier Settings and Teams Data. |
-| Tier Maker "for management only" | The member has no role in `TM_ROLE_IDS`, or got the role after signing in (roles are read at sign-in, every 3 days: sign out and in). |
+| Tier Maker "for management only" | The member has no role in `TM_ROLE_IDS`, or got the role after signing in (roles are read at sign-in, once a day: sign out and in). |
 | Sheets tab says "Cannot open this sheet" | Share the sheet with the Google account that owns the Lineups Apps Script. |
 | Site shows "Apps Script rejected the Worker key" | `GAS_SECRET` differs between the Worker and the Script Properties. |

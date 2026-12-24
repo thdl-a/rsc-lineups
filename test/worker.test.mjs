@@ -1105,7 +1105,7 @@ test('/privacy is open to everyone and carries the usual headers', async () => {
   const t = await r.text();
   assert.match(t, /What this collects/);
   assert.match(t, /Discord ID, username and role IDs are kept in a sign-in cookie/);
-  assert.ok(t.includes('for ' + SESSION_DAYS + ' days'));
+  assert.ok(t.includes('for ' + SESSION_DAYS * 24 + ' hours'));
   assert.match(t, /Unofficial/);
 });
 test('sign-in page: unofficial, and says what signing in shares', async () => {

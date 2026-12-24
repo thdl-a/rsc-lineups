@@ -38,7 +38,7 @@ const APP = {
   passParams: ['force', 'src'],     // src=tm is allowed only for TM_ROLE_IDS members (checked here, then marked tmrole=1 for Apps Script)
   maintenance: false,               // no maintenance mode in this app
   adminRoleId: '400096325678530580', // Discord role "Admin": the only people who may use the Sheets tab
-  sessionDays: 3,                   // how long a sign-in lasts; roles are read again at the next sign-in
+  sessionDays: 1,                   // how long a sign-in lasts; roles are read again at the next sign-in
   who: 'Open to members of the RSC Discord server.',
   deniedNoServer: 'You are not in the RSC Discord server.',
   deniedNoRole: '',
@@ -735,7 +735,7 @@ function demoLink() {
 function signInPage(next, msg) {
   return shell('Sign in', '<h2>Sign in to continue</h2>' + (msg ? '<p class="msg">' + esc(msg) + '</p>' : '') +
     '<p>' + esc(APP.who) + '</p>' + signInButton(next) +
-    '<p class="small">Signing in shares your Discord ID, username and RSC server roles with this site. They are kept in a cookie for ' + APP.sessionDays + ' days. Nothing is posted to Discord. <a href="/privacy">What this collects</a></p>' + demoLink());
+    '<p class="small">Signing in shares your Discord ID, username and RSC server roles with this site. They are kept in a cookie for ' + (APP.sessionDays * 24) + ' hours. Nothing is posted to Discord. <a href="/privacy">What this collects</a></p>' + demoLink());
 }
 function deniedPage(name, msg, notInServer) {
   const join = notInServer ? '<p>Join the RSC Discord server at <a href="' + JOIN_URL + '">discord.gg/rsc</a>, then sign in again.</p>' : '';
@@ -747,7 +747,7 @@ function privacyPage() {
   return shell('What this collects', '<h2>What this collects</h2>' +
     '<h3>When you sign in</h3>' +
     '<ul><li>Discord tells this site your Discord ID, username and roles in the RSC server. It also sends basic profile and server details, such as your nickname and avatar, which are not used or kept.</li>' +
-    '<li>Your Discord ID, username and role IDs are kept in a sign-in cookie in your browser for ' + APP.sessionDays + ' days.</li>' +
+    '<li>Your Discord ID, username and role IDs are kept in a sign-in cookie in your browser for ' + (APP.sessionDays * 24) + ' hours.</li>' +
     '<li>The site never sees your password, does not keep your Discord access token, and cannot post to Discord.</li></ul>' +
     '<h3>What is saved</h3>' +
     '<ul><li>Nothing about regular users is saved on the server.</li>' +
