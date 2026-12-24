@@ -758,6 +758,8 @@ function privacyPage() {
     '<p>A copy of the league data, your lineups and tryouts, and your theme. Signing out removes the league data; Start over clears your lineups and tryouts. A link made with Copy link contains the player names and results you entered.</p>' +
     '<h3>Where it goes</h3>' +
     '<p>The site runs on Cloudflare and Google (Sheets and Apps Script), which may keep their own standard request logs. There are no ads, analytics or trackers, and nothing is sold.</p>' +
+    '<h3>Source code</h3>' +
+    '<p>The code is public <a href="https://github.com/thdl-a/rsc-lineups" target="_blank" rel="noopener noreferrer">on GitHub</a>, so anyone can read how this works.</p>' +
     '<h3>Questions</h3>' +
     '<p>To ask what is stored about you, or to have it removed, DM <b>w.ntr</b> on Discord.</p>' +
     '<p class="small"><a href="/">Back to the site</a></p>', 'doc');

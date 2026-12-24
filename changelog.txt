@@ -9,6 +9,7 @@ v2.9  UNOFFICIAL NOTICE AND "WHAT THIS COLLECTS" PAGE  (12/24/2026)
 - The sign-in page now says exactly what signing in shares and keeps (Discord ID, username, role IDs).
 - Signing out now removes the league data saved in the browser. Your lineups, tryouts and theme stay.
 - Sign-ins now last 1 day instead of 3, so a role removed in Discord stops working here within a day.
+- The "What this collects" page links to the source code on GitHub.
 
 ======================================================================
 v2.8  "NO SEASON YET" SWITCH FOR ADMINS  (12/14/2026)
