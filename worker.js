@@ -735,7 +735,7 @@ function demoLink() {
 function signInPage(next, msg) {
   return shell('Sign in', '<h2>Sign in to continue</h2>' + (msg ? '<p class="msg">' + esc(msg) + '</p>' : '') +
     '<p>' + esc(APP.who) + '</p>' + signInButton(next) +
-    '<p class="small">Signing in shares your Discord ID, username and RSC server roles with this site. They are kept in a cookie for ' + (APP.sessionDays * 24) + ' hours. Nothing is posted to Discord.</p>' + demoLink());
+    demoLink());
 }
 function deniedPage(name, msg, notInServer) {
   const join = notInServer ? '<p>Join the RSC Discord server at <a href="' + JOIN_URL + '">discord.gg/rsc</a>, then sign in again.</p>' : '';

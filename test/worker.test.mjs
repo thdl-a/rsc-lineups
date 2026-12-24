@@ -1109,10 +1109,10 @@ test('/privacy is open to everyone and carries the usual headers', async () => {
   assert.match(t, /href="https:\/\/github\.com\/thdl-a\/rsc-[a-z]+"/);
   assert.match(t, /Unofficial/);
 });
-test('sign-in page: unofficial, and says what signing in shares', async () => {
+test('sign-in page: unofficial, and links the Privacy Notice once', async () => {
   const t = await (await go('/')).text();
   assert.match(t, /Unofficial/);
-  assert.match(t, /shares your Discord ID, username and RSC server roles/);
+  assert.doesNotMatch(t, /Signing in shares/); // that is in the Privacy Notice
   assert.equal(t.match(/href="\/privacy"/g).length, 1); // the footer's Privacy Notice only
 });
 test('the page footer has the notice, and signing out removes the saved league data', () => {
