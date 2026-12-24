@@ -722,7 +722,7 @@ function shell(title, inner, cls) {
     'a{color:#e8a623}.btn,.btn:hover{color:#1a1d23}.small{font-size:12.5px;color:#9aa0a9}footer{font-size:12.5px;color:#9aa0a9;text-align:center}footer b{color:#e8eaed}' +
     '.doc{max-width:640px;text-align:left}.doc h1,.doc h2{text-align:center}.doc h3{font-size:15px;margin:18px 0 6px;color:#e8eaed}.doc ul{margin:0 0 14px;padding-left:20px;color:#c3c8d0}.doc li{margin-bottom:6px}' +
     '</style></head><body><main class="card' + (cls ? ' ' + cls : '') + '"><img class="logo" src="/rsc-logo.png" alt=""><h1>' + esc(APP.title) + '</h1>' + inner +
-    '</main><footer>' + esc(UNOFFICIAL) + ' · <a href="/privacy">Privacy</a> · Bugs? DM <b>w.ntr</b></footer></body></html>';
+    '</main><footer>' + esc(UNOFFICIAL) + ' · <a href="/privacy">Privacy Notice</a> · Bugs? DM <b>w.ntr</b></footer></body></html>';
 }
 function signInButton(next, label) {
   // the script adds the #hash (e.g. a Lineups share link) so it survives the sign-in round trip
@@ -735,7 +735,7 @@ function demoLink() {
 function signInPage(next, msg) {
   return shell('Sign in', '<h2>Sign in to continue</h2>' + (msg ? '<p class="msg">' + esc(msg) + '</p>' : '') +
     '<p>' + esc(APP.who) + '</p>' + signInButton(next) +
-    '<p class="small">Signing in shares your Discord ID, username and RSC server roles with this site. They are kept in a cookie for ' + (APP.sessionDays * 24) + ' hours. Nothing is posted to Discord. <a href="/privacy">What this collects</a></p>' + demoLink());
+    '<p class="small">Signing in shares your Discord ID, username and RSC server roles with this site. They are kept in a cookie for ' + (APP.sessionDays * 24) + ' hours. Nothing is posted to Discord.</p>' + demoLink());
 }
 function deniedPage(name, msg, notInServer) {
   const join = notInServer ? '<p>Join the RSC Discord server at <a href="' + JOIN_URL + '">discord.gg/rsc</a>, then sign in again.</p>' : '';
