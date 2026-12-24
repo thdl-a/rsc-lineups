@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/png" href="rsc-logo.png">
-<title>RSC Lineups & Tryouts</title>
+<title>Lineups & Tryouts</title>
 <script>try{var _t=localStorage.getItem("rsclt_theme");var _d=!_t||_t==="dark"||(_t!=="light"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",_d?"dark":"light");}catch(e){}</script>
 <style>
 /* Inter, served from this site (the security policy only allows same-site fonts). One variable file per subset covers every weight. */
 @font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/inter-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/inter-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-/* Same family as rscna.com: charcoal ground, amber accent, Inter. Dark is the default; Light is the same system on light grounds. */
+/* Charcoal ground, amber accent, Inter. Dark is the default; Light is the same system on light grounds. */
 :root{
   color-scheme:light;
   --bg:#f1f2f4; --panel:#ffffff; --panel2:#f6f7f9; --ink:#1a1d23; --muted:#5a606b; --line:#dde0e5;
@@ -68,6 +68,7 @@ main{padding:0 16px 40px}
 .layout{display:grid;grid-template-columns:minmax(300px,370px) minmax(0,1fr);gap:18px;align-items:start}
 footer{text-align:center;color:var(--muted);font-size:12.5px;padding:2px 16px 28px}
 footer b{color:var(--ink)}
+footer a{color:inherit}
 .layout>div{min-width:0}
 @media (max-width:900px){.layout{grid-template-columns:1fr}}
 @media (max-width:520px){main{padding:0 8px 30px}nav{margin:8px 8px 12px}header{padding:8px 10px;position:static}header h1{font-size:17px}.box{padding:12px}}
@@ -187,7 +188,7 @@ header .menu .startover{margin-top:2px}
 </head>
 <body>
 <header>
-  <h1><a id="home" href="./" title="Start over (you can undo it)"><img class="brand-logo" src="rsc-logo.png" alt="">RSC Lineups & Tryouts</a><span id="season"></span></h1>
+  <h1><a id="home" href="./" title="Start over (you can undo it)"><img class="brand-logo" src="rsc-logo.png" alt="">Lineups & Tryouts</a><span id="season"></span></h1>
   <div class="meta">
     <button id="statusPill" class="pill warn" title="Data checks">Loading…</button>
     <span id="updated"></span>
@@ -207,7 +208,7 @@ header .menu .startover{margin-top:2px}
 <div id="checks" class="hidden"></div>
 <nav id="tabs"></nav>
 <main><div class="panel" id="view"><div class="loading">Loading players…</div></div></main>
-<footer>Found a bug? DM <b>w.ntr</b> on Discord<br>Enjoying it so far? Send a 🍪</footer>
+<footer>Unofficial, not endorsed by RSC · <a href="/privacy">Privacy</a> · Bugs? DM <b>w.ntr</b></footer>
 
 <script>
 (function(){
@@ -405,7 +406,7 @@ function copyText(txt){
 }
 
 // ---------- theme (Auto / Light / Dark) ----------
-var THEME = 'dark';   // dark is the default, like rscna.com; Auto and Light stay in the account menu
+var THEME = 'dark';   // dark is the default; Auto and Light stay in the account menu
 try { THEME = localStorage.getItem('rsclt_theme') || 'dark'; } catch(e) {}
 if (['auto','light','dark'].indexOf(THEME)<0) THEME = 'auto';
 function applyTheme(){
@@ -460,8 +461,9 @@ function demoFetch(src){
     .then(function(raw){ raw.builtAt = Date.now(); return JSON.stringify(raw); });
 }
 // The last data is kept in this browser and shown at once on the next visit, while a fresh copy is fetched. The Tier
-// Maker copy is kept only for management roles and is removed on sign-out and when the role is gone.
-function cacheSave(src, raw){ if (DEMO) return; try { localStorage.setItem(CACHE_KEY+src, JSON.stringify(raw)); } catch(e) {} }
+// Maker copy is kept only for management roles and is removed when the role is gone. Signing out removes both copies.
+var signedOut = false;   // after Sign out, a reply still on its way is not saved again
+function cacheSave(src, raw){ if (DEMO || signedOut) return; try { localStorage.setItem(CACHE_KEY+src, JSON.stringify(raw)); } catch(e) {} }
 // "No season yet": an Admin can switch the season off (Sheets tab). The server then answers no_season, and this browser
 // remembers it so the next visit shows the notice at once instead of the old season's saved copy.
 var OFF = false;
@@ -471,7 +473,7 @@ function goOff(){
   setOff(true); DATA.c = null; DATA.tm = null; cacheDrop('c'); cacheDrop('tm');
   lastLoad = Date.now();   // keep the 5-minute re-check going, so the page notices when the season is switched back on
   var pill = $('statusPill'); pill.className = 'pill warn'; pill.textContent = 'Season off';
-  $('season').textContent = ''; $('updated').textContent = ''; document.title = 'RSC Lineups & Tryouts';
+  $('season').textContent = ''; $('updated').textContent = ''; document.title = 'Lineups & Tryouts';
   renderChecks(); renderTabs(); render();
 }
 function renderOff(){
@@ -568,7 +570,7 @@ function renderHeader(){
   else { pill.className='pill ok'; pill.textContent=d.players.length+' players'; }
   var sea = newestSeason([d.season, DATA.tm && DATA.tm.season]) || DBA_SEASON;
   $('season').textContent = sea ? seasonLabel(sea) : '';
-  document.title = 'RSC Lineups & Tryouts' + (sea ? ' • '+seasonLabel(sea) : '');
+  document.title = 'Lineups & Tryouts' + (sea ? ' • '+seasonLabel(sea) : '');
   $('updated').textContent = 'Data as of '+timeStr(d.builtAt);
   renderChecks();
 }
@@ -1028,7 +1030,7 @@ document.addEventListener('input', function(e){
   if (sv) sv.disabled = !(SH.checked && SH.checked===key && !SH.busy);   // editing a link cancels the earlier check
   if (ck) ck.disabled = !(SH.cIn.trim() || SH.tIn.trim()) || !!SH.busy;
 });
-document.addEventListener('submit', function(e){ if (e.target.closest && e.target.closest('#signout')) { cacheDrop('tm'); } });   // signing out removes the Tier Maker copy kept here
+document.addEventListener('submit', function(e){ if (e.target.closest && e.target.closest('#signout')) { signedOut = true; cacheDrop('c'); cacheDrop('tm'); } });   // signing out removes the league data kept here
 document.addEventListener('change', function(e){
   var el = e.target; lastActivity = Date.now();
   if (el.dataset.slot) {

@@ -1095,3 +1095,27 @@ test('a read of the old sheets that lands after a save never comes back (not in 
   const r2 = await req('/api/data', { headers: { Cookie: mg } });
   assert.equal((await r2.json()).season, 'S30');
 });
+
+// ---- Unofficial notice and the "What this collects" page --------------------------------------
+test('/privacy is open to everyone and carries the usual headers', async () => {
+  const r = await go('/privacy');
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('Content-Security-Policy'), /default-src 'self'/);
+  assert.equal(r.headers.get('Set-Cookie'), null);
+  const t = await r.text();
+  assert.match(t, /What this collects/);
+  assert.match(t, /Discord ID, username and role IDs are kept in a sign-in cookie/);
+  assert.ok(t.includes('for ' + SESSION_DAYS + ' days'));
+  assert.match(t, /Unofficial/);
+});
+test('sign-in page: unofficial, and says what signing in shares', async () => {
+  const t = await (await go('/')).text();
+  assert.match(t, /Unofficial, not endorsed by RSC/);
+  assert.match(t, /shares your Discord ID, username and RSC server roles/);
+  assert.match(t, /href="\/privacy"/);
+});
+test('the page footer has the notice, and signing out removes the saved league data', () => {
+  const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(page, /<footer>Unofficial, not endorsed by RSC [^<]*<a href="\/privacy">/);
+  assert.match(page, /closest\('#signout'\)\) \{ signedOut = true; (try \{ localStorage\.removeItem\(DATA_KEY\)|cacheDrop\('c'\); cacheDrop\('tm'\))/);
+});

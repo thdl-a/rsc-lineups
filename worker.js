@@ -9,6 +9,7 @@
 //   /api/me          [login] who the person may post for (Apps Script action 'who'; only when APP.identity)
 //   /api/access      [login] {tm: true} when the member has a role in TM_ROLE_IDS (only when APP.tmRoles); admin: true for the Admin role (APP.adminSheets)
 //   /api/sheets      [Admin only] GET: which sheets the site reads. POST {contracts, tierMaker, save}: check, or check and save new ones (only when APP.adminSheets)
+//   /privacy         what the app collects, where it goes and how long it is kept; no login
 //   everything else  [login] static assets (index.html etc.)
 //
 // Vars (wrangler.jsonc): DISCORD_CLIENT_ID, GUILD_ID, GAS_URL (MGMT_ROLE_IDS only when APP.requireRole)
@@ -22,12 +23,12 @@
 // Cron (only with APP.cronWarm and a "triggers" entry in wrangler.jsonc): every minute, while someone is online,
 // asks Apps Script to re-read the sheet (?action=warm), so changes in the sheet reach the site within about a minute.
 
-// ---- Per-app settings for RSC Lineups & Tryouts. ----
+// ---- Per-app settings for Lineups & Tryouts. ----
 // This file is independent of the DBA's worker.js. The two started from the same code and have since diverged
 // (KV cache, cron warm-up and the Sheets API live only here). A fix made here is NOT copied to the DBA
 // automatically: port it by hand, and test it there first.
 const APP = {
-  title: 'RSC Lineups & Tryouts',
+  title: 'Lineups & Tryouts',
   requireRole: false,               // any member of the RSC server
   allowPost: false,                 // this app only reads
   identity: false,                  // no /api/me
@@ -104,6 +105,7 @@ async function route(request, env, ctx) {
     if (path === '/demo') return Response.redirect(url.origin + '/demo/' + url.search, 302);
     if (path.startsWith('/demo/')) return demoAsset(request, env, url);
     if (path === '/rsc-logo.png' || path === '/favicon.ico' || path === '/fonts/inter-latin.woff2' || path === '/fonts/inter-latin-ext.woff2') return env.ASSETS.fetch(request); // used by the sign-in page
+    if (path === '/privacy') return html(privacyPage(), 200); // open to everyone, also during maintenance
     if (path === '/auth/login') return login(env, url);
     if (path === '/auth/callback') return await callback(request, env, url, ctx);
     if (path === '/auth/logout') return logout(url);
@@ -703,7 +705,8 @@ function stripConditional(request) {
 }
 
 // ---- Sign-in / denied pages (same charcoal + amber + Inter family as the app; see DESIGN.md) ----
-function shell(title, inner) {
+const UNOFFICIAL = 'Unofficial, not endorsed by RSC';
+function shell(title, inner, cls) {
   return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="robots" content="noindex"><title>' + esc(title + ' · ' + APP.title) + '</title><style>' +
     '@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/inter-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}' +
@@ -717,8 +720,9 @@ function shell(title, inner) {
     '.btn{display:inline-block;background:linear-gradient(135deg,#f5c34a 0%,#e8a623 55%,#c48b1a 100%);color:#1a1d23;text-decoration:none;font-weight:700;border-radius:10px;padding:10px 20px;margin:4px 0 14px;box-shadow:0 2px 8px rgba(0,0,0,.3)}' +
     '.btn:hover{filter:brightness(1.07)}.btn:focus-visible,a:focus-visible{outline:2px solid #e8a623;outline-offset:2px}' +
     'a{color:#e8a623}.btn,.btn:hover{color:#1a1d23}.small{font-size:12.5px;color:#9aa0a9}footer{font-size:12.5px;color:#9aa0a9;text-align:center}footer b{color:#e8eaed}' +
-    '</style></head><body><main class="card"><img class="logo" src="/rsc-logo.png" alt=""><h1>' + esc(APP.title) + '</h1>' + inner +
-    '</main><footer>Found a bug? DM <b>w.ntr</b> on Discord</footer></body></html>';
+    '.doc{max-width:640px;text-align:left}.doc h1,.doc h2{text-align:center}.doc h3{font-size:15px;margin:18px 0 6px;color:#e8eaed}.doc ul{margin:0 0 14px;padding-left:20px;color:#c3c8d0}.doc li{margin-bottom:6px}' +
+    '</style></head><body><main class="card' + (cls ? ' ' + cls : '') + '"><img class="logo" src="/rsc-logo.png" alt=""><h1>' + esc(APP.title) + '</h1>' + inner +
+    '</main><footer>' + esc(UNOFFICIAL) + ' · <a href="/privacy">Privacy</a> · Bugs? DM <b>w.ntr</b></footer></body></html>';
 }
 function signInButton(next, label) {
   // the script adds the #hash (e.g. a Lineups share link) so it survives the sign-in round trip
@@ -731,12 +735,32 @@ function demoLink() {
 function signInPage(next, msg) {
   return shell('Sign in', '<h2>Sign in to continue</h2>' + (msg ? '<p class="msg">' + esc(msg) + '</p>' : '') +
     '<p>' + esc(APP.who) + '</p>' + signInButton(next) +
-    '<p class="small">Only your Discord username and ' + (APP.requireRole ? 'your roles in' : 'whether you are in') + ' the RSC server are checked. Nothing is posted to Discord.</p>' + demoLink());
+    '<p class="small">Signing in shares your Discord ID, username and RSC server roles with this site. They are kept in a cookie for ' + APP.sessionDays + ' days. Nothing is posted to Discord. <a href="/privacy">What this collects</a></p>' + demoLink());
 }
 function deniedPage(name, msg, notInServer) {
   const join = notInServer ? '<p>Join the RSC Discord server at <a href="' + JOIN_URL + '">discord.gg/rsc</a>, then sign in again.</p>' : '';
   return shell('No access', '<h2>Signed in as ' + esc(name) + '</h2><p class="msg">' + esc(msg) + '</p>' + join + demoLink() +
     '<p class="small">Wrong account? Log out of Discord in this browser, then <a href="/auth/login">sign in again</a>.</p>');
+}
+// Keep this page true: change it in the same commit as anything that collects, stores or shares data.
+function privacyPage() {
+  return shell('What this collects', '<h2>What this collects</h2>' +
+    '<h3>When you sign in</h3>' +
+    '<ul><li>Discord tells this site your Discord ID, username and roles in the RSC server. It also sends basic profile and server details, such as your nickname and avatar, which are not used or kept.</li>' +
+    '<li>Your Discord ID, username and role IDs are kept in a sign-in cookie in your browser for ' + APP.sessionDays + ' days.</li>' +
+    '<li>The site never sees your password, does not keep your Discord access token, and cannot post to Discord.</li></ul>' +
+    '<h3>What is saved</h3>' +
+    '<ul><li>Nothing about regular users is saved on the server.</li>' +
+    '<li>If an Admin changes the sheets or switches the season off, their username and the time are saved.</li></ul>' +
+    '<h3>League data</h3>' +
+    '<p>The site reads the contracts and Tier Maker sheets automatically: player names, teams, tiers, status and MMR. Copies are kept for up to a day so pages load quickly. Tier Maker data is shown to management roles only. It does not read rscna.com.</p>' +
+    '<h3>In your browser</h3>' +
+    '<p>A copy of the league data, your lineups and tryouts, and your theme. Signing out removes the league data; Start over clears your lineups and tryouts. A link made with Copy link contains the player names and results you entered.</p>' +
+    '<h3>Where it goes</h3>' +
+    '<p>The site runs on Cloudflare and Google (Sheets and Apps Script), which may keep their own standard request logs. There are no ads, analytics or trackers, and nothing is sold.</p>' +
+    '<h3>Questions</h3>' +
+    '<p>To ask what is stored about you, or to have it removed, DM <b>w.ntr</b> on Discord.</p>' +
+    '<p class="small"><a href="/">Back to the site</a></p>', 'doc');
 }
 function messagePage(title, innerHtml) {
   return shell(title, '<h2>' + esc(title) + '</h2>' + innerHtml);

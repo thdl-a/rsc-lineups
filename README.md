@@ -1,4 +1,6 @@
-# RSC Lineups & Tryouts
+# Lineups & Tryouts
+
+**Unofficial.** A personal project by w.ntr. It is not run or endorsed by RSC.
 
 A web page for RSC 3s GMs and management to:
 
@@ -54,7 +56,7 @@ It replaces the "RSC Lineups & Tryouts" Google Sheet template. There are no copi
 - **Only show players of the selected tier and below** (Settings, Lineups and Tryouts; Contracts source only): with a tier selected, the list offers only that tier and the tiers under it. Players with no tier listed come last. Turning it on, or changing the tier, takes any entered players above that tier out of their slots (a message names them). Your choice is remembered in your browser and is not part of shared links.
 
 ### Theme
-- Click your Discord username (top right) and choose **Dark** (the default, like rscna.com), **Light** or **Auto** (follows your device). It is remembered per browser.
+- Click your Discord username (top right) and choose **Dark** (the default), **Light** or **Auto** (follows your device). It is remembered per browser.
 
 ### Header
 - The title shows the current season, e.g. **• S28**. It comes from the title of the Contracts sheet (`CONTRACTS_ID`), e.g. "S28 RSC 3s Contracts". Only if that title has no season does it fall back to the Draft Board Analyzer's season (its public `?action=season`).
@@ -83,12 +85,14 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Apps Script (
 1. A visitor without a session gets a "Sign in with Discord" page. A shared `#c=` link survives the sign-in.
 2. **Sign in** goes to Discord OAuth with the scopes `identify guilds.members.read`. No bot is involved, and nothing is posted to Discord.
 3. On the way back, the Worker checks membership in the RSC server (`GET /users/@me/guilds/{GUILD_ID}/member`). A 200 response means the visitor gets in; a 404 means they are not a member and get "Join the RSC server". The Discord token is revoked right after this check.
-4. The Worker sets an HMAC-signed, `HttpOnly; Secure; SameSite=Lax` cookie holding the Discord id, the username and an expiry 3 days out (`sessionDays` in the `APP` block of `worker.js`). Nothing is stored on the server.
+4. The Worker sets an HMAC-signed, `HttpOnly; Secure; SameSite=Lax` cookie holding the Discord id, the username, the member's Discord role ids and an expiry 3 days out (`sessionDays` in the `APP` block of `worker.js`). Nothing about regular users is stored on the server; the username of an Admin who changes the sheets or switches the season off is.
 5. Apps Script answers only when the Worker's shared key (`GAS_SECRET`) matches. A direct call to the `/exec` link without the key returns `{"error":"unauthorized"}`.
 6. The Tier Maker opens only for management. The session keeps the member's Discord role ids; a member with any role in `TM_ROLE_IDS` (Admin, General Manager, Assistant GM) gets it: the Worker tells Apps Script `tmrole=1` (only the Worker can set it; it drops anything the browser sends, and Apps Script honours it only with the shared `GAS_SECRET`). Anyone else gets a 403 from `/api/data?src=tm` and nothing is read. Roles are read at sign-in (every 3 days), so a changed role takes effect at the next sign-in.
 7. **Sheets tab (Admin role only):** `/api/sheets` lets an Admin check and change `CONTRACTS_ID` / `TIER_MAKER_ID` from the site. Apps Script opens each pasted sheet the way the site reads it and reports the name, season, players and tiers; only after a clean check does Save write the properties and bump `DATA_VER`, which retires every cached copy (Apps Script cache keys carry it). The Worker also clears its copies and re-reads at once.
 8. **Season switch (Admin, Sheets tab):** between seasons an Admin can switch the season off. The flag lives in KV (`seasonoff`, set by `/api/sheets` with `{seasonOff:true|false}`). While it is on, `/api/data` answers `{error:'no_season'}` (header `X-Cache: OFF`), the cron reads nothing, and the page shows "No season yet" and drops its saved copies. Saving new sheets, or switching it back on, clears it. No Apps Script change is involved.
 9. **Speed:** a Cloudflare cron every 5 minutes reads both sheets and stores them in the KV namespace `DATA_KV`. `/api/data` answers from memory, then KV; a copy up to 15 minutes old is answered at once while a fresh read runs behind (a visitor waits at most 0.8 s, and the page asks again 6 s later). The page also keeps the last data in `localStorage` and shows it instantly. (The Cache API does nothing on `*.workers.dev`, which is why KV is used.)
+
+**What it collects.** `/privacy` (open to everyone, linked from the sign-in page and every footer) says what is collected, where it goes and how long it is kept. The text is `privacyPage()` in `worker.js`: update it in the same commit as any change to what is collected, stored or shared.
 
 **Security headers.** Every response gets `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `X-Frame-Options: DENY`. Pages also get a strict `Content-Security-Policy`: scripts run only if they carry a nonce that is new for every response (the Worker stamps it on each `<script>`), and the page may connect, load images and submit forms only to this site; no other site may frame it. It is a second lock behind the page's own escaping. Keep new page code inside `<script>` tags: inline `onclick="..."` handlers, `javascript:` links and outside URLs are blocked (a test in `test/worker.test.mjs` checks this). Because the nonce changes, pages are never served from a cached copy without asking: the demo and other public pages are `no-cache`, and the signed-in page stays `private, no-store` because it shows the username.
 
