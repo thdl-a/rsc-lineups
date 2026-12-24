@@ -705,7 +705,7 @@ function stripConditional(request) {
 }
 
 // ---- Sign-in / denied pages (same charcoal + amber + Inter family as the app; see DESIGN.md) ----
-const UNOFFICIAL = 'Unofficial, not endorsed by RSC';
+const UNOFFICIAL = 'Unofficial';
 function shell(title, inner, cls) {
   return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="robots" content="noindex"><title>' + esc(title + ' · ' + APP.title) + '</title><style>' +
