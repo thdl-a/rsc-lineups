@@ -21,6 +21,8 @@
   "vars": {
     "DISCORD_CLIENT_ID": "1575678666242007051",
     "GUILD_ID": "395806681994493964",
+    // Cloudflare Turnstile (sign-in bot check). The site key is public; the secret is the Worker secret TURNSTILE_SECRET. Remove either to turn the check off.
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAHLwhcq8Wj81mSGL",
     // Members with ANY of these Discord roles can open the Tier Maker (nobody else can; there is no passcode): Admin, General Manager, Assistant GM.
     "TM_ROLE_IDS": "400096325678530580,400097901352714261,400098106307248129",
     // Draft Board Analyzer data endpoint: only its public ?action=season is called (header season label)

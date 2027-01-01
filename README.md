@@ -101,6 +101,7 @@ Browser ──► Cloudflare Worker (worker.js) ──key──► Apps Script (
 | `DISCORD_CLIENT_ID`, `GUILD_ID`, `GAS_URL`, `TM_ROLE_IDS` | `wrangler.jsonc` vars |
 | `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, `GAS_SECRET` | Worker secrets (`wrangler secret put NAME`) |
 | `DEV_IDS` | Worker secret (optional): Discord ids of the site's developer(s). They always get in, even outside the server, and hold the Admin role (and the Tier Maker roles in Lineups). The id comes from Discord's own sign-in answer, so it cannot be claimed. Kept as a secret so it is not in the public repo. |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` | Cloudflare Turnstile (Managed) on the sign-in page. The site key is a public var in `wrangler.jsonc`; the secret is a Worker secret (`wrangler secret put TURNSTILE_SECRET`). The widget has to list this site's hostname. If either is missing, the check is off and sign-in works as before. If Cloudflare cannot be reached, sign-in is refused until it can. |
 | `GAS_SECRET`, `CONTRACTS_ID`, `TIER_MAKER_ID`, `DATA_VER` | Apps Script > Project Settings > Script properties (`CONTRACTS_ID`, `TIER_MAKER_ID` and `DATA_VER` are changed by the Sheets tab) |
 
 None of the secrets are in this repo.

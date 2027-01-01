@@ -54,6 +54,7 @@ const APP = {
 const JOIN_URL = 'https://discord.gg/rsc';   // shown to people who are not in the RSC server
 const SESSION_COOKIE = '__Host-rsc_session';
 const STATE_COOKIE = '__Host-rsc_oauth';
+const TS_COOKIE = '__Host-rsc_ts';   // proof that this sign-in attempt passed Turnstile (signed, bound to the state, 10 minutes)
 const REFRESH_WAIT_MS = 4000;    // /api/data with APP.staleSeconds: how long a visitor waits for a fresh copy before getting the older one
 const GAS_TIMEOUT_MS = 40000;    // a visitor's Apps Script read gives up after this (the Trade Hub page itself gives up at 55 s)
 const BG_TIMEOUT_MS = 25000;     // background refreshes and the cron stop waiting after this (waitUntil allows 30 s)
@@ -66,6 +67,8 @@ const CACHE_PATH = '/__cache/api-data';        // synthetic Cache API key (+ /c 
 const DISCORD_API = 'https://discord.com/api/v10';
 const DISCORD_AUTHORIZE = 'https://discord.com/oauth2/authorize';
 const SCOPES = 'identify guilds.members.read';
+const TS_HOST = 'https://challenges.cloudflare.com';   // Cloudflare Turnstile (the sign-in page's bot check)
+let TS_KEY = '';                                        // the site key while Turnstile is on for this request, else ''
 const MAX_ROLES = 100;          // role ids kept in the session cookie
 
 export default {
@@ -99,6 +102,7 @@ async function cronWarm(env) {
 }
 
 async function route(request, env, ctx) {
+  TS_KEY = turnstileOn(env) ? String(env.TURNSTILE_SITE_KEY) : '';
   const url = new URL(request.url);
   const path = url.pathname;
   try {
@@ -106,7 +110,7 @@ async function route(request, env, ctx) {
     if (path.startsWith('/demo/')) return demoAsset(request, env, url);
     if (path === '/rsc-logo.png' || path === '/favicon.ico' || path === '/fonts/inter-latin.woff2' || path === '/fonts/inter-latin-ext.woff2') return env.ASSETS.fetch(request); // used by the sign-in page
     if (path === '/privacy') return html(privacyPage(), 200); // open to everyone, also during maintenance
-    if (path === '/auth/login') return login(env, url);
+    if (path === '/auth/login') return await loginRoute(request, env, url);
     if (path === '/auth/callback') return await callback(request, env, url, ctx);
     if (path === '/auth/logout') return logout(url);
 
@@ -141,23 +145,25 @@ async function route(request, env, ctx) {
 // site, submits forms only here, and refuses to be framed. Inline styles stay allowed (pages use style="").
 // The nonce is new on every response, so HTML never keeps an ETag / Last-Modified and is never served as a 304.
 // Signed-in pages stay 'private, no-store' (set in withUser: they show the user's name); other pages get 'no-cache'.
-function csp(nonce) {
+function csp(nonce, ts) {
   return [
-    "default-src 'self'", "script-src 'self' 'nonce-" + nonce + "'", "style-src 'self' 'unsafe-inline'",
-    "img-src 'self'", "connect-src 'self'", "font-src 'self'", "object-src 'none'", "base-uri 'none'",
+    "default-src 'self'", "script-src 'self' 'nonce-" + nonce + "'" + (ts ? ' ' + TS_HOST : ''), "style-src 'self' 'unsafe-inline'",
+    "img-src 'self'", "connect-src 'self'" + (ts ? ' ' + TS_HOST : ''), "frame-src " + (ts ? TS_HOST : "'self'"), "font-src 'self'", "object-src 'none'", "base-uri 'none'",
     "form-action 'self'", "frame-ancestors 'none'"
   ].join('; ');
 }
 function secure(res, nonce) {
   const isHtml = (res.headers.get('Content-Type') || '').includes('text/html');
+  const ts = res.headers.get('X-Turnstile') === '1';   // set by html() on pages that carry the Turnstile widget
   let out = isHtml ? new HTMLRewriter().on('script', { element(el) { el.setAttribute('nonce', nonce); } }).transform(res) : res;
   out = new Response(out.body, out);
   const h = out.headers;
+  h.delete('X-Turnstile');
   h.set('X-Content-Type-Options', 'nosniff');
   h.set('Referrer-Policy', 'same-origin');
   h.set('X-Frame-Options', 'DENY');
   if (isHtml) {
-    h.set('Content-Security-Policy', csp(nonce));
+    h.set('Content-Security-Policy', csp(nonce, ts));
     h.delete('ETag');
     h.delete('Last-Modified');
     if (!/no-store/.test(h.get('Cache-Control') || '')) h.set('Cache-Control', 'no-cache');   // never reused unchecked; the Back button still works
@@ -175,7 +181,7 @@ function demoAsset(request, env, url) {
 }
 
 // ---- Discord OAuth ---------------------------------------------------------
-function login(env, url) {
+async function login(env, url, tsPassed) {
   if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET || !env.SESSION_SECRET || !env.GUILD_ID) {
     return html(messagePage('Sign-in is not set up yet', '<p>The site owner still needs to finish the Discord setup.</p>' + demoLink()), 503);
   }
@@ -189,23 +195,73 @@ function login(env, url) {
     state,
     prompt: 'none' // skip the consent screen for people who already approved the app
   });
-  return redirect(DISCORD_AUTHORIZE + '?' + q, [cookie(STATE_COOKIE, state + '.' + encodeURIComponent(next), 600)]);
+  const cookies = [cookie(STATE_COOKIE, state + '.' + encodeURIComponent(next), 600)];
+  if (tsPassed) {
+    // The callback refuses a sign-in without this, so a script cannot skip the check by forging the state cookie and calling /auth/callback.
+    const exp = Math.floor(Date.now() / 1000) + 600;
+    cookies.push(cookie(TS_COOKIE, exp + '.' + await sign(env.SESSION_SECRET, 'ts|' + state + '|' + exp), 600));
+  }
+  return redirect(DISCORD_AUTHORIZE + '?' + q, cookies);
+}
+
+// Turnstile is on only when both the site key (a var) and the secret (a Worker secret) are set; otherwise sign-in works as before.
+function turnstileOn(env) { return !!(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET); }
+async function verifyTurnstile(env, token, ip, hostname) {
+  try {
+    const body = new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token.slice(0, 2048) });
+    if (ip) body.set('remoteip', ip);
+    const r = await fetch(TS_HOST + '/turnstile/v0/siteverify', { method: 'POST', body, signal: AbortSignal.timeout(5000) });
+    const j = await r.json();
+    if (j && j.success === true && (!j.hostname || !hostname || j.hostname === hostname)) return true;
+    if (j && j.success !== true) console.error('turnstile rejected: ' + JSON.stringify((j['error-codes'] || []).slice(0, 5)));   // codes only; invalid-input-secret here means the secret is wrong
+    return false;
+  } catch (e) {
+    console.error('turnstile verify failed', e && e.message || e);
+    return false;   // closed: if Cloudflare cannot be reached, nobody gets past the sign-in button until it can
+  }
+}
+// With Turnstile on, the button is a form: the widget adds its token, and only a verified POST starts the Discord sign-in.
+// A plain GET (links, the Back button) shows the sign-in page again.
+async function loginRoute(request, env, url) {
+  if (!turnstileOn(env)) return await login(env, url);
+  if (request.method !== 'POST') return html(signInPage(safeNext(url.searchParams.get('next'))), 200);
+  let form = null;
+  try { form = await request.formData(); } catch (e) { /* treated as a failed check */ }
+  const next = safeNext(form ? String(form.get('next') || '/') : '/');
+  const token = form ? String(form.get('cf-turnstile-response') || '') : '';
+  const ok = token ? await verifyTurnstile(env, token, request.headers.get('CF-Connecting-IP'), url.hostname) : false;
+  if (!ok) return html(signInPage(next, 'We could not check this browser. Please try again.'), 403);
+  const u = new URL(url);
+  u.searchParams.set('next', next);
+  return await login(env, u, true);
+}
+
+// Did this browser pass Turnstile for this very sign-in attempt? Only the Worker can make the cookie (it is signed with SESSION_SECRET).
+async function tsPassedFor(request, env, state) {
+  const v = readCookies(request)[TS_COOKIE] || '';
+  const dot = v.indexOf('.');
+  const exp = dot > 0 ? v.slice(0, dot) : '';
+  if (!/^[0-9]{1,12}$/.test(exp) || +exp < Math.floor(Date.now() / 1000) || !env.SESSION_SECRET) return false;
+  return safeEqual(v.slice(dot + 1), await sign(env.SESSION_SECRET, 'ts|' + state + '|' + exp));
 }
 
 async function callback(request, env, url, ctx) {
-  const clearState = cookie(STATE_COOKIE, '', 0);
+  const clearState = cookie(STATE_COOKIE, '', 0), clearTs = cookie(TS_COOKIE, '', 0);
   const saved = readCookies(request)[STATE_COOKIE] || '';
   const dot = saved.indexOf('.');
   const state = dot > 0 ? saved.slice(0, dot) : '';
   let next = '/';
   try { next = safeNext(decodeURIComponent(saved.slice(dot + 1))); } catch (e) { /* keep '/' */ }
 
-  if (url.searchParams.get('error')) return html(signInPage(next, 'Sign-in was cancelled.'), 401, [clearState]);
+  if (url.searchParams.get('error')) return html(signInPage(next, 'Sign-in was cancelled.'), 401, [clearState, clearTs]);
   const code = url.searchParams.get('code');
   if (!code || !state || !safeEqual(state, url.searchParams.get('state') || '')) {
-    return html(signInPage(next, 'That sign-in attempt expired. Please try again.'), 400, [clearState]);
+    return html(signInPage(next, 'That sign-in attempt expired. Please try again.'), 400, [clearState, clearTs]);
   }
-  if (!env.DISCORD_CLIENT_SECRET || !env.SESSION_SECRET) return html(messagePage('Sign-in is not set up yet', demoLink()), 503, [clearState]);
+  if (turnstileOn(env) && !(await tsPassedFor(request, env, state))) {
+    return html(signInPage(next, 'That sign-in attempt expired. Please try again.'), 400, [clearState, clearTs]);
+  }
+  if (!env.DISCORD_CLIENT_SECRET || !env.SESSION_SECRET) return html(messagePage('Sign-in is not set up yet', demoLink()), 503, [clearState, clearTs]);
 
   // Code -> access token
   const tr = await fetch(DISCORD_API + '/oauth2/token', {
@@ -221,7 +277,7 @@ async function callback(request, env, url, ctx) {
   });
   if (!tr.ok) {
     console.warn('token exchange failed', tr.status);
-    return html(signInPage(next, 'Discord did not accept the sign-in. Please try again.'), 502, [clearState]);
+    return html(signInPage(next, 'Discord did not accept the sign-in. Please try again.'), 502, [clearState, clearTs]);
   }
   const token = (await tr.json()).access_token;
 
@@ -234,11 +290,11 @@ async function callback(request, env, url, ctx) {
   ctx.waitUntil(revoke(env, token)); // the token is only needed for these two calls
 
   if (meRes.status === 429 || memberRes.status === 429) {
-    return html(messagePage('Discord is busy', '<p>Discord asked us to slow down. Wait a minute and try again.</p>' + signInButton(next, 'Try again')), 503, [clearState]);
+    return html(messagePage('Discord is busy', '<p>Discord asked us to slow down. Wait a minute and try again.</p>' + signInButton(next, 'Try again')), 503, [clearState, clearTs]);
   }
   if (!meRes.ok || (!memberRes.ok && memberRes.status !== 404)) {
     console.warn('discord lookup failed', meRes.status, memberRes.status);
-    return html(signInPage(next, 'Could not check your Discord account. Please try again.'), 502, [clearState]);
+    return html(signInPage(next, 'Could not check your Discord account. Please try again.'), 502, [clearState, clearTs]);
   }
   const me = await meRes.json();
   const member = memberRes.ok ? await memberRes.json() : null;
@@ -719,14 +775,24 @@ function shell(title, inner, cls) {
     'p{margin:0 0 14px;color:#c3c8d0}.msg{background:#40232a;color:#ff948c;border-radius:10px;padding:8px 12px;font-size:13.5px}' +
     '.btn{display:inline-block;background:linear-gradient(135deg,#f5c34a 0%,#e8a623 55%,#c48b1a 100%);color:#1a1d23;text-decoration:none;font-weight:700;border-radius:10px;padding:10px 20px;margin:4px 0 14px;box-shadow:0 2px 8px rgba(0,0,0,.3)}' +
     '.btn:hover{filter:brightness(1.07)}.btn:focus-visible,a:focus-visible{outline:2px solid #e8a623;outline-offset:2px}' +
+    'button.btn{border:0;font:inherit;font-weight:700;cursor:pointer}.btn[disabled]{opacity:.5;cursor:not-allowed;filter:none}.cf-turnstile{min-height:65px;margin:6px 0 10px;display:flex;justify-content:center}' +
     'a{color:#e8a623}.btn,.btn:hover{color:#1a1d23}.small{font-size:12.5px;color:#9aa0a9}footer{font-size:12.5px;color:#9aa0a9;text-align:center}footer b{color:#e8eaed}' +
     '.doc{max-width:640px;text-align:left}.doc h1,.doc h2{text-align:center}.doc h3{font-size:15px;margin:18px 0 6px;color:#e8eaed}.doc ul{margin:0 0 14px;padding-left:20px;color:#c3c8d0}.doc li{margin-bottom:6px}' +
     '</style></head><body><main class="card' + (cls ? ' ' + cls : '') + '"><img class="logo" src="/rsc-logo.png" alt=""><h1>' + esc(APP.title) + '</h1>' + inner +
     '</main><footer>' + esc(UNOFFICIAL) + ' · <a href="/privacy">Privacy Notice</a> · Bugs? DM <b>w.ntr</b></footer></body></html>';
 }
 function signInButton(next, label) {
+  const text = label || 'Sign in with Discord';
   // the script adds the #hash (e.g. a Lineups share link) so it survives the sign-in round trip
-  return '<a class="btn" id="signin" href="/auth/login?next=' + esc(encodeURIComponent(next)) + '">' + esc(label || 'Sign in with Discord') + '</a>' +
+  if (TS_KEY) {
+    return '<form method="post" action="/auth/login"><input type="hidden" name="next" id="signnext" value="' + esc(next) + '">' +
+      '<div class="cf-turnstile" data-sitekey="' + esc(TS_KEY) + '" data-theme="dark" data-callback="tsOk" data-expired-callback="tsOff" data-error-callback="tsOff"></div>' +
+      '<button class="btn" id="signin" type="submit" disabled>' + esc(text) + '</button></form>' +
+      '<script src="' + TS_HOST + '/turnstile/v0/api.js" async defer></script>' +
+      '<script>var sb=document.getElementById("signin");window.tsOk=function(){sb.disabled=false;};window.tsOff=function(){sb.disabled=true;};try{if(location.pathname.indexOf("/auth/")!==0)document.getElementById("signnext").value=location.pathname+location.search+location.hash;}catch(e){}</script>';
+  }
+  // the script adds the #hash (e.g. a Lineups share link) so it survives the sign-in round trip
+  return '<a class="btn" id="signin" href="/auth/login?next=' + esc(encodeURIComponent(next)) + '">' + esc(text) + '</a>' +
     '<script>try{var a=document.getElementById("signin");if(location.pathname.indexOf("/auth/")!==0)a.href="/auth/login?next="+encodeURIComponent(location.pathname+location.search+location.hash);}catch(e){}</script>';
 }
 function demoLink() {
@@ -748,7 +814,8 @@ function privacyPage() {
     '<h3>When you sign in</h3>' +
     '<ul><li>Discord tells this site your Discord ID, username and roles in the RSC server. It also sends basic profile and server details, such as your nickname and avatar, which are not used or kept.</li>' +
     '<li>Your Discord ID, username and role IDs are kept in a sign-in cookie in your browser for ' + (APP.sessionDays * 24) + ' hours.</li>' +
-    '<li>The site never sees your password, does not keep your Discord access token, and cannot post to Discord.</li></ul>' +
+    '<li>The site never sees your password, does not keep your Discord access token, and cannot post to Discord.</li>' +
+    (TS_KEY ? '<li>Before the Discord step, the sign-in page runs Cloudflare Turnstile, a short automatic check that your browser is not a bot. Cloudflare sees basic browser signals and your IP address for this; this site only learns whether the check passed.</li>' : '') + '</ul>' +
     '<h3>What is saved</h3>' +
     '<ul><li>Nothing about regular users is saved on the server.</li>' +
     '<li>If an Admin changes the sheets or switches the season off, their username and the time are saved.</li></ul>' +
@@ -772,6 +839,7 @@ function messagePage(title, innerHtml) {
 function html(body, status, cookies) {
   const h = new Headers({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   (cookies || []).forEach((c) => h.append('Set-Cookie', c));
+  if (typeof body === 'string' && body.includes(TS_HOST + '/turnstile')) h.set('X-Turnstile', '1');
   return new Response(body, { status, headers: h });
 }
 function json(obj, status) {

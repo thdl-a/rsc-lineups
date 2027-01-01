@@ -91,6 +91,7 @@ globalThis.fetch = async (input, init = {}) => {
     if (scene.gas) return scene.gas(url, init);
     return j({ v: 1, season: 'S28', builtAt: 1 });
   }
+  if (url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') return scene.turnstile ? scene.turnstile(init) : j({ success: false });
   throw new Error('unexpected fetch ' + url);
 };
 
@@ -1119,4 +1120,142 @@ test('the page footer has the notice, and signing out removes the saved league d
   const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(page, /<footer>Unofficial [^<]*<a href="\/privacy">Privacy Notice<\/a>/);
   assert.match(page, /closest\('#signout'\)\) \{ signedOut = true; (try \{ localStorage\.removeItem\(DATA_KEY\)|cacheDrop\('c'\); cacheDrop\('tm'\))/);
+});
+
+// ---- Cloudflare Turnstile on the sign-in page ----------------------------------------------------------
+const envTs = { ...env, TURNSTILE_SITE_KEY: 'site-key-1', TURNSTILE_SECRET: 'ts-secret' };
+async function goTs(path, opts = {}, e = envTs) {
+  const c = ctx();
+  const res = await worker.fetch(new Request(ORIGIN + path, opts), e, c);
+  await c.done();
+  return res;
+}
+const postLogin = (fields) => goTs('/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString() });
+
+test('turnstile off (no key or no secret): sign-in works exactly as before, no widget, CSP unchanged', async () => {
+  for (const e of [env, { ...env, TURNSTILE_SITE_KEY: 'k' }, { ...env, TURNSTILE_SECRET: 's' }]) {
+    const r = await goTs('/auth/login', {}, e);
+    assert.equal(r.status, 302);
+    assert.match(r.headers.get('Location'), /^https:\/\/discord\.com\/oauth2\/authorize/);
+    const page = await goTs('/', {}, e);
+    assert.equal(page.status, 401);
+    assert.doesNotMatch(await page.text(), /data-sitekey|challenges.cloudflare.com/);
+    assert.doesNotMatch(page.headers.get('Content-Security-Policy'), /challenges\.cloudflare\.com/);
+  }
+});
+
+test('turnstile on: the sign-in page has the widget, a disabled button, and a CSP that allows only Cloudflare\'s host', async () => {
+  const r = await goTs('/');
+  assert.equal(r.status, 401);
+  const t = await r.text();
+  assert.match(t, /class="cf-turnstile" data-sitekey="site-key-1"/);
+  assert.match(t, /<form method="post" action="\/auth\/login">/);
+  assert.match(t, /<button class="btn" id="signin" type="submit" disabled>/);
+  const n = /'nonce-([0-9a-f]{32})'/.exec(r.headers.get('Content-Security-Policy'))[1];
+  assert.match(t, new RegExp('<script nonce="' + n + '" src="https://challenges\.cloudflare\.com/turnstile/v0/api\.js"'));
+  const p = r.headers.get('Content-Security-Policy');
+  assert.match(p, /script-src 'self' 'nonce-[0-9a-f]{32}' https:\/\/challenges\.cloudflare\.com;/);
+  assert.match(p, /frame-src https:\/\/challenges\.cloudflare\.com;/);
+  assert.match(p, /connect-src 'self' https:\/\/challenges\.cloudflare\.com;/);
+  assert.equal(r.headers.get('X-Turnstile'), null, 'the internal marker header never leaves the Worker');
+  // other pages keep the tight policy
+  const priv = await goTs('/privacy');
+  assert.doesNotMatch(priv.headers.get('Content-Security-Policy'), /challenges\.cloudflare\.com/);
+  assert.match(await priv.text(), /Cloudflare Turnstile/);
+});
+
+test('turnstile on: a plain GET of /auth/login shows the sign-in page instead of going to Discord', async () => {
+  const r = await goTs('/auth/login?next=%2Ftier');
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /name="next" id="signnext" value="\/tier"/);
+});
+
+test('turnstile on: no token, a bad token, or an unreachable check all stop the sign-in (403, no redirect to Discord)', async () => {
+  calls.length = 0;
+  scene = {};
+  let r = await postLogin({ next: '/' });
+  assert.equal(r.status, 403);
+  assert.equal(calls.filter((c) => c.url.includes('siteverify')).length, 0, 'no token: Cloudflare is not even asked');
+  assert.match(await r.text(), /could not check this browser/);
+  r = await postLogin({ next: '/', 'cf-turnstile-response': 'bad' });
+  assert.equal(r.status, 403);
+  assert.equal(r.headers.get('Location'), null);
+  scene = { turnstile: () => { throw new Error('network down'); } };
+  r = await postLogin({ next: '/', 'cf-turnstile-response': 'any' });
+  assert.equal(r.status, 403);
+});
+
+test('turnstile on: a verified token starts the Discord sign-in and keeps the next page; the secret is sent to Cloudflare only', async () => {
+  calls.length = 0;
+  scene = { turnstile: () => new RealResponse(JSON.stringify({ success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }) };
+  const r = await postLogin({ next: '/tier', 'cf-turnstile-response': 'good-token' });
+  assert.equal(r.status, 302);
+  const loc = new URL(r.headers.get('Location'));
+  assert.equal(loc.origin + loc.pathname, 'https://discord.com/oauth2/authorize');
+  assert.ok(cookieVal(r, '__Host-rsc_oauth'));
+  assert.match(decodeURIComponent(cookieVal(r, '__Host-rsc_oauth')), /\/tier$/);
+  const v = calls.find((c) => c.url.includes('siteverify'));
+  const body = new URLSearchParams(String(v.init.body));
+  assert.equal(body.get('secret'), 'ts-secret');
+  assert.equal(body.get('response'), 'good-token');
+  assert.equal(loc.search.includes('ts-secret'), false);
+  // a next that points off-site is still neutralised
+  const r2 = await postLogin({ next: '//evil.example/x', 'cf-turnstile-response': 'good-token' });
+  assert.equal(r2.status, 302);
+  assert.doesNotMatch(decodeURIComponent(cookieVal(r2, '__Host-rsc_oauth')), /evil/);
+});
+
+const tsReply = (o) => () => new RealResponse(typeof o === 'string' ? o : JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });
+const tsCookies = (r) => '__Host-rsc_oauth=' + cookieVal(r, '__Host-rsc_oauth') + '; __Host-rsc_ts=' + cookieVal(r, '__Host-rsc_ts');
+const callbackTs = (r, cookieHeader) => goTs('/auth/callback?code=abc&state=' + new URL(r.headers.get('Location')).searchParams.get('state'), { headers: { Cookie: cookieHeader } });
+
+test('turnstile on: the bad token really is sent to Cloudflare, and odd replies never let anyone through', async () => {
+  for (const reply of [{ success: false, 'error-codes': ['invalid-input-response'] }, { success: 'true' }, { success: 1 }, {}, 'not json', { success: true, hostname: 'other.example' }]) {
+    calls.length = 0;
+    scene = { turnstile: tsReply(reply) };
+    const r = await postLogin({ next: '/', 'cf-turnstile-response': 'bad-token' });
+    assert.equal(r.status, 403, JSON.stringify(reply));
+    assert.equal(r.headers.get('Location'), null);
+    const v = calls.find((c) => c.url.includes('siteverify'));
+    assert.equal(new URLSearchParams(String(v.init.body)).get('response'), 'bad-token');
+  }
+});
+
+test('turnstile on: a forged state cookie cannot skip the check by going straight to /auth/callback', async () => {
+  calls.length = 0;
+  scene = { member: { roles: ['R2'] } };
+  const r = await goTs('/auth/callback?code=abc&state=abc', { headers: { Cookie: '__Host-rsc_oauth=abc.%2F' } });
+  assert.equal(r.status, 400);
+  assert.equal(cookieVal(r, '__Host-rsc_session'), null);
+  assert.equal(calls.filter((c) => c.url.includes('discord')).length, 0, 'Discord is never asked');
+  // a made-up proof cookie fails too
+  const r2 = await goTs('/auth/callback?code=abc&state=abc', { headers: { Cookie: '__Host-rsc_oauth=abc.%2F; __Host-rsc_ts=' + (Math.floor(Date.now() / 1000) + 500) + '.forged' } });
+  assert.equal(r2.status, 400);
+  assert.equal(cookieVal(r2, '__Host-rsc_session'), null);
+});
+
+test('turnstile on: the whole sign-in works after a verified token, and the proof cannot be reused for another attempt', async () => {
+  scene = { member: { roles: ['R2'] }, turnstile: tsReply({ success: true }) };
+  const a = await postLogin({ next: '/', 'cf-turnstile-response': 'good' });
+  assert.equal(a.status, 302);
+  assert.ok(cookieVal(a, '__Host-rsc_ts'));
+  const done = await callbackTs(a, tsCookies(a));
+  assert.equal(done.status, 302);
+  assert.ok(cookieVal(done, '__Host-rsc_session'), 'signed in');
+  // the proof is tied to its own sign-in attempt: another attempt's state cookie with it is refused
+  const b = await postLogin({ next: '/', 'cf-turnstile-response': 'good' });
+  const mixed = '__Host-rsc_oauth=' + cookieVal(b, '__Host-rsc_oauth') + '; __Host-rsc_ts=' + cookieVal(a, '__Host-rsc_ts');
+  const bad = await callbackTs(b, mixed);
+  assert.equal(bad.status, 400);
+  assert.equal(cookieVal(bad, '__Host-rsc_session'), null);
+});
+
+test('turnstile off: the callback does not ask for the proof cookie', async () => {
+  scene = { member: { roles: ['R2'] } };
+  const login = await goTs('/auth/login', {}, env);
+  assert.equal(cookieVal(login, '__Host-rsc_ts'), null);
+  const state = new URL(login.headers.get('Location')).searchParams.get('state');
+  const r = await goTs('/auth/callback?code=abc&state=' + state, { headers: { Cookie: '__Host-rsc_oauth=' + cookieVal(login, '__Host-rsc_oauth') } }, env);
+  assert.equal(r.status, 302);
+  assert.ok(cookieVal(r, '__Host-rsc_session'));
 });

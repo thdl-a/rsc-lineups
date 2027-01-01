@@ -2,6 +2,11 @@ RSC LINEUPS & TRYOUTS - CHANGE LOG
 What changed, in plain language. Newest first.
 
 ======================================================================
+v2.10  TURNSTILE CHECK ON SIGN-IN  (12/31/2026)
+======================================================================
+- Sign-in now includes a Cloudflare Turnstile check (Managed mode): the "Sign in with Discord" button turns on once a short automatic browser check passes. Most people see a brief "Verifying..." box; nobody gets a puzzle. The Privacy Notice says so. If Turnstile is not configured, sign-in is unchanged.
+
+======================================================================
 v2.9  UNOFFICIAL NOTICE AND "WHAT THIS COLLECTS" PAGE  (12/24/2026)
 ======================================================================
 - Renamed to "Lineups & Tryouts" (the RSC prefix is gone) and marked as unofficial on the sign-in page and in every footer.
