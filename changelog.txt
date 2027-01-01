@@ -4,6 +4,7 @@ What changed, in plain language. Newest first.
 ======================================================================
 v2.10  TURNSTILE CHECK ON SIGN-IN  (12/31/2026)
 ======================================================================
+- The address bar no longer shows player names. Your setup is still saved in this browser, and Copy link still makes a link that opens this exact setup (the names are only in the link you copy).
 - Sign-in now includes a Cloudflare Turnstile check (Managed mode): the "Sign in with Discord" button turns on once a short automatic browser check passes. Most people see a brief "Verifying..." box; nobody gets a puzzle. The Privacy Notice says so. If Turnstile is not configured, sign-in is unchanged.
 
 ======================================================================

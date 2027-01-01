@@ -20,3 +20,10 @@ scripts.forEach((src, i) => {
     assert.doesNotThrow(() => new vm.Script(src, { filename: 'index.html#script' + (i + 1) }));
   });
 });
+
+// Lineups: the address bar never carries player names; Copy link builds the full link on click.
+test('address bar stays clean and Copy link builds the share link', { skip: !/function shareLink\(\)/.test(HTML) }, () => {
+  assert.doesNotMatch(HTML, /replaceState\([^)]*'#c='/);
+  assert.match(HTML, /copyText\(shareLink\(\)\)/);
+  assert.match(HTML, /function shareLink\(\)[\s\S]{0,200}'#c=' \+ c/);
+});

@@ -350,8 +350,10 @@ function decodeState(s){
 })();
 function persist(){
   try { localStorage.setItem(STATE_KEY, JSON.stringify(S)); } catch(e) {}
-  try { var c = encodeCompact(); history.replaceState(null, '', location.pathname + location.search + (c ? '#c=' + c : '')); } catch(e) {}
+  // the address bar stays clean (no player names); Copy link builds the full link when it is clicked
+  try { history.replaceState(null, '', location.pathname + location.search); } catch(e) {}
 }
+function shareLink(){ var c = ''; try { c = encodeCompact(); } catch(e) {} return location.origin + location.pathname + location.search + (c ? '#c=' + c : ''); }
 
 // ---------- helpers ----------
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
@@ -1068,7 +1070,7 @@ document.addEventListener('click', function(e){
   if (el.dataset.themeSet) { THEME = el.dataset.themeSet; try { localStorage.setItem('rsclt_theme', THEME); } catch(x) {} applyTheme(); return; }
   if (el.id==='refreshBtn') { load('c', true); if (TM_ROLE && (DATA.tm || S.T.src==='tm')) load('tm', true); return; }
   if (el.id==='statusPill') { if (DATA.c) { showChecks=!showChecks; renderChecks(); } return; }
-  if (el.id==='linkBtn') { persist(); copyText(location.href); return; }
+  if (el.id==='linkBtn') { persist(); copyText(shareLink()); return; }
   if (el.dataset.win) {
     var sig = sigT(filled(S.T.p).length), W = S.T.w[sig] = S.T.w[sig] || {}, g = el.dataset.win;
     if (W[g]===el.dataset.side) delete W[g]; else W[g] = el.dataset.side;
