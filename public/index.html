@@ -177,6 +177,8 @@ header .seg button[aria-pressed="true"]{background:var(--accent);color:var(--onA
 #signout form{display:block;margin:6px 0 0;padding-top:6px;border-top:1px solid var(--line)}
 header #signout button,header .menu .startover{width:100%;text-align:left;padding:7px 8px}
 header .menu .startover{margin-top:2px}
+#signout a.exitdemo{display:block;margin:6px 0 0;padding:8px 8px 7px;border-top:1px solid var(--line);color:var(--accent);font-weight:600;text-decoration:none}
+#signout a.exitdemo:hover{text-decoration:underline}
 #acctBtn{display:inline-flex;align-items:center;gap:6px;max-width:220px}
 #who{font-weight:700;color:var(--headInk);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #who:empty:before{content:'Account';font-weight:400;color:#f2f2f2}
@@ -1118,6 +1120,7 @@ document.addEventListener('visibilitychange', function(){
 
 applyTheme();
 if (DEMO) $('who').innerHTML = '<span class="demo-badge" title="Invented data. Nothing is sent anywhere.">Demo – sample data</span>';
+if (DEMO) $('signout').innerHTML = '<a class="exitdemo" href="/">Exit demo and sign in</a>';   // the demo has no sign-out form; this is the way back to the sign-in page
 renderTabs();
 if (OFF) render();   // this browser was told "no season yet": show that at once
 // Show the last data at once (if this browser has it) while a fresh copy is fetched.

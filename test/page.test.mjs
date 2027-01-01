@@ -27,3 +27,8 @@ test('address bar stays clean and Copy link builds the share link', { skip: !/fu
   assert.match(HTML, /copyText\(shareLink\(\)\)/);
   assert.match(HTML, /function shareLink\(\)[\s\S]{0,200}'#c=' \+ c/);
 });
+
+// The demo has a way back to the sign-in page (an item in the account menu).
+test('demo mode: the account menu has an "Exit demo and sign in" link to /', { skip: !/function shareLink\(\)|demoLoad/.test(HTML) }, () => {
+  assert.match(HTML, /if \(DEMO\) \$\('signout'\)\.innerHTML = '<a class="exitdemo" href="\/">Exit demo and sign in<\/a>'/);
+});

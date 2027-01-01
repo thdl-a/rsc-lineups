@@ -775,6 +775,7 @@ function shell(title, inner, cls) {
     'p{margin:0 0 14px;color:#c3c8d0}.msg{background:#40232a;color:#ff948c;border-radius:10px;padding:8px 12px;font-size:13.5px}' +
     '.btn{display:inline-block;background:linear-gradient(135deg,#f5c34a 0%,#e8a623 55%,#c48b1a 100%);color:#1a1d23;text-decoration:none;font-weight:700;border-radius:10px;padding:10px 20px;margin:4px 0 14px;box-shadow:0 2px 8px rgba(0,0,0,.3)}' +
     '.btn:hover{filter:brightness(1.07)}.btn:focus-visible,a:focus-visible{outline:2px solid #e8a623;outline-offset:2px}' +
+    '#signin,#signin:hover{background:#5865F2;color:#fff}#signin:focus-visible{outline-color:#fff}' +
     'button.btn{border:0;font:inherit;font-weight:700;cursor:pointer}.btn[disabled]{opacity:.5;cursor:not-allowed;filter:none}.cf-turnstile{min-height:65px;margin:6px 0 10px;display:flex;justify-content:center}' +
     'a{color:#e8a623}.btn,.btn:hover{color:#1a1d23}.small{font-size:12.5px;color:#9aa0a9}footer{font-size:12.5px;color:#9aa0a9;text-align:center}footer b{color:#e8eaed}' +
     '.doc{max-width:640px;text-align:left}.doc h1,.doc h2{text-align:center}.doc h3{font-size:15px;margin:18px 0 6px;color:#e8eaed}.doc ul{margin:0 0 14px;padding-left:20px;color:#c3c8d0}.doc li{margin-bottom:6px}' +

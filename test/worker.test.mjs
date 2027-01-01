@@ -1260,3 +1260,11 @@ test('turnstile off: the callback does not ask for the proof cookie', async () =
   assert.equal(r.status, 302);
   assert.ok(cookieVal(r, '__Host-rsc_session'));
 });
+
+test('sign-in button is Discord purple with white text; the amber stays for everything else', async () => {
+  for (const e of [env, envTs]) {
+    const t = await (await goTs('/', {}, e)).text();
+    assert.ok(t.includes('#signin,#signin:hover{background:#5865F2;color:#fff}'));
+    assert.ok(t.includes('.btn{display:inline-block;background:linear-gradient(135deg,#f5c34a'), 'other buttons keep the amber style');
+  }
+});
