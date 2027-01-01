@@ -789,7 +789,7 @@ function signInButton(next, label) {
       '<div class="cf-turnstile" data-sitekey="' + esc(TS_KEY) + '" data-theme="dark" data-callback="tsOk" data-expired-callback="tsOff" data-error-callback="tsOff"></div>' +
       '<button class="btn" id="signin" type="submit" disabled>' + esc(text) + '</button></form>' +
       '<script src="' + TS_HOST + '/turnstile/v0/api.js" async defer></script>' +
-      '<script>var sb=document.getElementById("signin");window.tsOk=function(){sb.disabled=false;};window.tsOff=function(){sb.disabled=true;};try{if(location.pathname.indexOf("/auth/")!==0)document.getElementById("signnext").value=location.pathname+location.search+location.hash;}catch(e){}</script>';
+      '<script>var sb=document.getElementById("signin");window.tsOk=function(){sb.disabled=false;};window.tsOff=function(){sb.disabled=true;};window.addEventListener("pageshow",function(e){if(e.persisted&&window.turnstile){sb.disabled=true;window.turnstile.reset();}});try{if(location.pathname.indexOf("/auth/")!==0)document.getElementById("signnext").value=location.pathname+location.search+location.hash;}catch(e){}</script>';
   }
   // the script adds the #hash (e.g. a Lineups share link) so it survives the sign-in round trip
   return '<a class="btn" id="signin" href="/auth/login?next=' + esc(encodeURIComponent(next)) + '">' + esc(text) + '</a>' +
