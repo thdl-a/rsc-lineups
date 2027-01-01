@@ -149,7 +149,7 @@ function csp(nonce, ts) {
   return [
     "default-src 'self'", "script-src 'self' 'nonce-" + nonce + "'" + (ts ? ' ' + TS_HOST : ''), "style-src 'self' 'unsafe-inline'",
     "img-src 'self'", "connect-src 'self'" + (ts ? ' ' + TS_HOST : ''), "frame-src " + (ts ? TS_HOST : "'self'"), "font-src 'self'", "object-src 'none'", "base-uri 'none'",
-    "form-action 'self'", "frame-ancestors 'none'"
+    "form-action 'self'" + (ts ? ' https://discord.com' : ''), "frame-ancestors 'none'"
   ].join('; ');
 }
 function secure(res, nonce) {

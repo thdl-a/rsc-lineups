@@ -1157,6 +1157,7 @@ test('turnstile on: the sign-in page has the widget, a disabled button, and a CS
   assert.match(p, /script-src 'self' 'nonce-[0-9a-f]{32}' https:\/\/challenges\.cloudflare\.com;/);
   assert.match(p, /frame-src https:\/\/challenges\.cloudflare\.com;/);
   assert.match(p, /connect-src 'self' https:\/\/challenges\.cloudflare\.com;/);
+  assert.ok(p.includes("form-action 'self' https://discord.com;"), 'the form is redirected to Discord, which form-action also governs');
   assert.equal(r.headers.get('X-Turnstile'), null, 'the internal marker header never leaves the Worker');
   // other pages keep the tight policy
   const priv = await goTs('/privacy');
